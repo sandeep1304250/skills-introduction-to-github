@@ -1,0 +1,741 @@
+<title>Phone Time Coach</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: a single working column — sticky tab bar, summary first, detail below; cards only where a block is a separate object. */
+:root {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --sunken: #eceef2;
+  --fg: #17191f;
+  --muted: #5d6270;
+  --line: #dde0e7;
+  --accent: #5b3fa8;
+  --accent-ink: #ffffff;
+  --accent-soft: #ece7f8;
+  /* data roles (validated categorical slots 1-3) */
+  --productive: #00b894;
+  --neutral: #257de0;
+  --distracting: #f47230;
+  --goal: #17191f;
+  --good: #0a7d1e;
+  --warn: #a35c00;
+  --bad: #c42f30;
+  --font-display: "Bricolage Grotesque", "Space Grotesk", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --r: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121318; --surface: #1b1d24; --sunken: #23262f; --fg: #eceef3; --muted: #9ca1ae; --line: #2e313b;
+    --accent: #a68cf0; --accent-ink: #15121f; --accent-soft: #2a2340;
+    --productive: #00a888; --neutral: #338ced; --distracting: #e76624; --goal: #eceef3;
+    --good: #3cc85a; --warn: #f0a63a; --bad: #f07071; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121318; --surface: #1b1d24; --sunken: #23262f; --fg: #eceef3; --muted: #9ca1ae; --line: #2e313b;
+  --accent: #a68cf0; --accent-ink: #15121f; --accent-soft: #2a2340;
+  --productive: #00a888; --neutral: #338ced; --distracting: #e76624; --goal: #eceef3;
+  --good: #3cc85a; --warn: #f0a63a; --bad: #f07071; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.5; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+.wrap { max-width: 980px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; line-height: 1.15; }
+h1 { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 1.15rem; font-weight: 700; }
+h3 { font-size: 1rem; font-weight: 600; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+.eyebrow { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
+
+header.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line); }
+header.top .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding-block: 12px; }
+.brand { display: flex; align-items: center; gap: 10px; margin-right: auto; }
+.brand svg { flex: none; }
+nav.tabs { display: flex; gap: 4px; overflow-x: auto; }
+nav.tabs a { text-decoration: none; color: var(--muted); font-weight: 600; font-size: 0.9rem; padding: 7px 12px; border-radius: 999px; white-space: nowrap; }
+nav.tabs a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+nav.tabs a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+main .wrap { display: grid; gap: 20px; padding-block: 20px 48px; }
+section[data-view] { display: grid; gap: 20px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 18px; display: grid; gap: 14px; min-width: 0; }
+.panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
+
+.banner { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; background: var(--accent-soft); border-radius: var(--r); padding: 12px 16px; font-size: 0.9rem; }
+.banner strong { color: var(--accent); }
+
+.verdict { display: grid; gap: 8px; }
+.verdict p.lead { font-size: 1.08rem; max-width: 62ch; }
+.verdict p.lead b { font-weight: 600; }
+
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; display: grid; gap: 4px; align-content: start; }
+.kpi .val { font-family: var(--font-display); font-size: 1.7rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.kpi .val small { font-size: 0.9rem; font-weight: 500; color: var(--muted); }
+.kpi .sub { font-size: 0.82rem; color: var(--muted); }
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: 0.75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--sunken); width: fit-content; }
+.pill.good { color: var(--good); } .pill.warn { color: var(--warn); } .pill.bad { color: var(--bad); }
+
+.seg { display: inline-flex; background: var(--sunken); border-radius: 999px; padding: 3px; gap: 2px; }
+.seg button { border: 0; background: transparent; color: var(--muted); font: 600 0.82rem var(--font-body); padding: 5px 12px; border-radius: 999px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--fg); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.82rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
+.sw.productive { background: var(--productive); } .sw.neutral { background: var(--neutral); } .sw.distracting { background: var(--distracting); }
+
+.chart { position: relative; width: 100%; min-width: 0; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart text { fill: var(--muted); font: 500 11px var(--font-body); font-variant-numeric: tabular-nums; }
+.tip { position: absolute; pointer-events: none; background: var(--fg); color: var(--bg); font-size: 0.8rem; padding: 8px 10px; border-radius: 8px; min-width: 150px; z-index: 3; line-height: 1.45; box-shadow: 0 4px 16px rgb(0 0 0 / 0.18); }
+.tip b { font-weight: 600; }
+.tip .row { display: flex; justify-content: space-between; gap: 12px; }
+
+.two { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px; }
+.applist { display: grid; gap: 10px; }
+.approw { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr) 4.2rem; gap: 10px; align-items: center; font-size: 0.88rem; }
+.approw .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.approw .bar { height: 10px; background: var(--sunken); border-radius: 4px; overflow: hidden; }
+.approw .bar i { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+.approw .min { text-align: right; font-family: var(--font-data); font-size: 0.8rem; color: var(--muted); }
+
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.split > div { background: var(--sunken); border-radius: 8px; padding: 12px 14px; display: grid; gap: 6px; }
+.split ul { margin: 0; padding-left: 18px; font-size: 0.88rem; display: grid; gap: 2px; }
+
+.insights { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.insights li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; font-size: 0.92rem; align-items: start; }
+.insights li svg { margin-top: 2px; }
+
+/* coach */
+.tips { display: grid; gap: 12px; }
+.tipcard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px 18px; display: grid; gap: 10px; }
+.tipcard.committed { border-color: var(--accent); }
+.tiphead { display: flex; flex-wrap: wrap; gap: 8px 12px; justify-content: space-between; align-items: start; }
+.tiphead h3 { flex: 1 1 260px; }
+.tipcard p { max-width: 68ch; font-size: 0.92rem; }
+details.how { font-size: 0.86rem; }
+details.how summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+details.how dl { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 4px 10px; margin: 8px 0 0; }
+details.how dt { font-weight: 600; color: var(--muted); }
+details.how dd { margin: 0; }
+
+/* forms */
+.form { display: grid; grid-template-columns: 9rem minmax(0, 1fr) 7rem auto; gap: 10px; align-items: end; }
+label.f { display: grid; gap: 4px; font-size: 0.8rem; font-weight: 600; color: var(--muted); min-width: 0; }
+input, select, textarea { font: 400 0.92rem var(--font-body); color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 100%; min-width: 0; }
+textarea { font-family: var(--font-data); font-size: 0.82rem; min-height: 150px; resize: vertical; }
+.btn { border: 1px solid var(--line); background: var(--surface); color: var(--fg); font: 600 0.88rem var(--font-body); padding: 8px 14px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.danger { color: var(--bad); }
+.btn.small { padding: 4px 10px; font-size: 0.8rem; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.status { font-size: 0.85rem; color: var(--muted); }
+.status.ok { color: var(--good); } .status.err { color: var(--bad); }
+code { font-family: var(--font-data); font-size: 0.82em; background: var(--sunken); padding: 1px 5px; border-radius: 4px; }
+.steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 0.9rem; max-width: 70ch; }
+
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.86rem; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+td.r, th.r { text-align: right; }
+td select, td input { padding: 4px 6px; font-size: 0.84rem; width: auto; }
+td input.lim { width: 5.5rem; }
+.catdot { display: inline-flex; align-items: center; gap: 6px; }
+.confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--sunken); padding: 10px 12px; border-radius: 8px; font-size: 0.88rem; }
+
+@media (max-width: 760px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .two { grid-template-columns: minmax(0, 1fr); }
+  .form { grid-template-columns: 1fr 1fr; }
+  .form .appf { grid-column: 1 / -1; }
+}
+@media (max-width: 420px) {
+  .split { grid-template-columns: 1fr; }
+  .approw { grid-template-columns: minmax(0, 6.5rem) minmax(0, 1fr) 3.8rem; }
+  .kpi .val { font-size: 1.4rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .approw .bar i { transition: width 300ms ease; }
+}
+</style>
+
+<header class="top">
+  <div class="wrap">
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="6" y="1.5" width="14" height="23" rx="3.5" fill="none" stroke="var(--accent)" stroke-width="2"/><path d="M13 8v5l3 2" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/></svg>
+      <h1>Phone Time Coach</h1>
+    </div>
+    <nav class="tabs" aria-label="Sections">
+      <a href="#overview" data-tab="overview">Overview</a>
+      <a href="#coach" data-tab="coach">Coach</a>
+      <a href="#log" data-tab="log">Add data</a>
+      <a href="#apps" data-tab="apps">Apps &amp; limits</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap">
+    <div class="banner" id="sampleBanner" hidden>
+      <span><strong>You're looking at example data.</strong> Add your own phone usage in <a href="#log">Add data</a> to get your real analysis.</span>
+      <button class="btn small" id="clearSample" type="button">Remove example data</button>
+    </div>
+
+    <!-- OVERVIEW -->
+    <section data-view="overview">
+      <div class="panel-head">
+        <div class="verdict">
+          <span class="eyebrow" id="rangeLabel">Last 7 days</span>
+          <p class="lead" id="verdict"></p>
+        </div>
+        <div class="seg" role="group" aria-label="Date range">
+          <button type="button" data-range="7" aria-pressed="true">7 days</button>
+          <button type="button" data-range="14" aria-pressed="false">14 days</button>
+          <button type="button" data-range="30" aria-pressed="false">30 days</button>
+        </div>
+      </div>
+
+      <div class="kpis" id="kpis"></div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Screen time by day</h2>
+          <div class="legend">
+            <span><i class="sw productive"></i>Productive</span>
+            <span><i class="sw neutral"></i>Neutral</span>
+            <span><i class="sw distracting"></i>Distracting</span>
+            <span><svg width="16" height="10" aria-hidden="true"><line x1="0" y1="5" x2="16" y2="5" stroke="var(--goal)" stroke-width="1.5" stroke-dasharray="4 3"/></svg>Daily goal</span>
+          </div>
+        </div>
+        <div class="chart" id="dayChart"></div>
+      </div>
+
+      <div class="two">
+        <div class="panel">
+          <div class="panel-head"><h2>Where your time goes</h2><span class="muted" style="font-size:.82rem">avg per day</span></div>
+          <div class="applist" id="topApps"></div>
+        </div>
+        <div class="panel">
+          <h2>Invested vs. wasted</h2>
+          <div class="split" id="investSplit"></div>
+          <h3>What stands out</h3>
+          <ul class="insights" id="insights"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- COACH -->
+    <section data-view="coach" hidden>
+      <div class="verdict">
+        <span class="eyebrow">Your plan</span>
+        <h2>Ways to win back your time</h2>
+        <p class="muted" style="max-width:66ch">Ranked by how many hours each change could give back, based on your last 14 days. Tap <b>Commit</b> on the ones you'll try. Committed tips move to the top so you see them each time you open this page.</p>
+      </div>
+      <div class="tips" id="tips"></div>
+    </section>
+
+    <!-- LOG -->
+    <section data-view="log" hidden>
+      <div class="panel">
+        <h2>Why you add data here</h2>
+        <p class="muted" style="max-width:70ch">A web page can't read your phone's usage by itself: Android and iPhone keep that data private. Your phone already records it, though. Copy it in once a day (takes about a minute) or import an export file, and this page does the analysis. Everything stays in this browser on this device.</p>
+        <ol class="steps">
+          <li><b>Android:</b> Settings → Digital Wellbeing &amp; parental controls → Dashboard. Or install <i>StayFree</i> or <i>ActionDash</i> and export usage as CSV.</li>
+          <li><b>iPhone:</b> Settings → Screen Time → See All App &amp; Website Activity → Day. Type the top apps into the box below.</li>
+        </ol>
+      </div>
+
+      <div class="panel">
+        <h2>Add one app</h2>
+        <form class="form" id="quickForm">
+          <label class="f">Date<input type="date" id="qDate" required></label>
+          <label class="f appf">App<input id="qApp" list="appNames" placeholder="e.g. Instagram" required autocomplete="off"></label>
+          <label class="f">Minutes<input id="qMin" type="number" min="1" max="1440" inputmode="numeric" placeholder="45" required></label>
+          <button class="btn primary" type="submit">Save</button>
+        </form>
+        <datalist id="appNames"></datalist>
+        <p class="status" id="quickStatus">Saving the same app and date again replaces the earlier number.</p>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Paste a whole day or a CSV export</h2></div>
+        <p class="muted" style="font-size:.9rem;max-width:70ch">One app per line, like <code>Instagram 1h 20m</code> or <code>YouTube 45m</code>. CSV files with columns for app, usage time and (optionally) date work too, including exports from StayFree and ActionDash. A backup copied from this page can be pasted here to restore it.</p>
+        <div class="form" style="grid-template-columns: 9rem minmax(0,1fr)">
+          <label class="f">Date (if not in the data)<input type="date" id="pDate"></label>
+          <label class="f">Or choose a file<input type="file" id="pFile" accept=".csv,.txt,.tsv,.json,text/csv,text/plain,application/json"></label>
+        </div>
+        <label class="f" for="pText">Usage data</label>
+        <textarea id="pText" placeholder="Instagram 1h 32m&#10;WhatsApp 48m&#10;YouTube 1h 05m&#10;Gmail 22m&#10;Kindle 30m"></textarea>
+        <div class="row-actions">
+          <button class="btn primary" type="button" id="pImport">Import</button>
+          <span class="status" id="pStatus"></span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Saved entries</h2><span class="muted num" id="entryCount" style="font-size:.82rem"></span></div>
+        <div class="tablewrap"><table id="entryTable"><thead><tr><th>Date</th><th>App</th><th>Category</th><th class="r">Minutes</th><th></th></tr></thead><tbody></tbody></table></div>
+      </div>
+
+      <div class="panel">
+        <h2>Backup</h2>
+        <p class="muted" style="font-size:.9rem;max-width:70ch">Your data lives only in this browser. Copy a backup now and then, and paste it into the box above on any device to restore it.</p>
+        <div class="row-actions">
+          <button class="btn" type="button" id="copyBackup">Copy backup</button>
+          <button class="btn danger" type="button" id="wipe">Delete all data</button>
+          <span class="status" id="backupStatus"></span>
+        </div>
+        <div class="confirm" id="wipeConfirm" hidden>
+          <span>Delete every entry, limit and commitment? This can't be undone.</span>
+          <button class="btn danger small" type="button" id="wipeYes">Delete everything</button>
+          <button class="btn small" type="button" id="wipeNo">Keep my data</button>
+        </div>
+        <textarea id="backupText" hidden readonly></textarea>
+      </div>
+    </section>
+
+    <!-- APPS -->
+    <section data-view="apps" hidden>
+      <div class="panel">
+        <div class="panel-head"><h2>Your apps</h2><span class="muted" style="font-size:.82rem">last 30 days</span></div>
+        <p class="muted" style="font-size:.9rem;max-width:70ch">Categories decide what counts as productive. Change any app that's wrong for you: YouTube for study is productive, LinkedIn scrolling may not be. Set a daily limit on any app to track whether you keep it.</p>
+        <div class="tablewrap"><table id="appTable"><thead><tr><th>App</th><th>Category</th><th class="r">Avg / day</th><th class="r">Daily limit (min)</th><th class="r">Limit kept</th></tr></thead><tbody></tbody></table></div>
+      </div>
+      <div class="panel">
+        <h2>Daily screen-time goal</h2>
+        <div class="row-actions">
+          <label class="f" style="width:9rem">Minutes per day<input type="number" id="goalInput" min="30" max="1000" step="10"></label>
+          <span class="status" id="goalStatus"></span>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+(() => {
+'use strict';
+// ---------- app knowledge ----------
+const CAT = { productive: 'Productive', neutral: 'Neutral', distracting: 'Distracting' };
+const C = (cat, kind) => ({ cat, kind });
+const CATALOG = {
+  'instagram': C('distracting','social'), 'facebook': C('distracting','social'), 'tiktok': C('distracting','video'),
+  'snapchat': C('distracting','social'), 'x': C('distracting','social'), 'twitter': C('distracting','social'),
+  'threads': C('distracting','social'), 'reddit': C('distracting','social'), 'pinterest': C('distracting','social'),
+  'tumblr': C('distracting','social'), '9gag': C('distracting','social'), 'sharechat': C('distracting','social'),
+  'moj': C('distracting','video'), 'josh': C('distracting','video'), 'youtube': C('distracting','video'),
+  'netflix': C('distracting','video'), 'prime video': C('distracting','video'), 'hotstar': C('distracting','video'),
+  'jiohotstar': C('distracting','video'), 'disney+': C('distracting','video'), 'twitch': C('distracting','video'),
+  'mx player': C('distracting','video'), 'candy crush': C('distracting','games'), 'candy crush saga': C('distracting','games'),
+  'pubg': C('distracting','games'), 'bgmi': C('distracting','games'), 'free fire': C('distracting','games'),
+  'clash of clans': C('distracting','games'), 'clash royale': C('distracting','games'), 'call of duty': C('distracting','games'),
+  'roblox': C('distracting','games'), 'ludo king': C('distracting','games'), 'subway surfers': C('distracting','games'),
+  'genshin impact': C('distracting','games'), 'amazon': C('distracting','shopping'), 'flipkart': C('distracting','shopping'),
+  'myntra': C('distracting','shopping'), 'meesho': C('distracting','shopping'), 'shein': C('distracting','shopping'),
+  'temu': C('distracting','shopping'), 'ajio': C('distracting','shopping'), 'inshorts': C('distracting','news'),
+  'dailyhunt': C('distracting','news'), 'google news': C('neutral','news'), 'news': C('neutral','news'),
+  'whatsapp': C('neutral','messaging'), 'messages': C('neutral','messaging'), 'telegram': C('neutral','messaging'),
+  'signal': C('neutral','messaging'), 'messenger': C('neutral','messaging'), 'discord': C('neutral','messaging'),
+  'imessage': C('neutral','messaging'), 'phone': C('neutral','utility'), 'camera': C('neutral','utility'),
+  'photos': C('neutral','utility'), 'gallery': C('neutral','utility'), 'clock': C('neutral','utility'),
+  'settings': C('neutral','utility'), 'calculator': C('neutral','utility'), 'weather': C('neutral','utility'),
+  'maps': C('neutral','utility'), 'google maps': C('neutral','utility'), 'waze': C('neutral','utility'),
+  'uber': C('neutral','utility'), 'ola': C('neutral','utility'), 'zomato': C('neutral','utility'), 'swiggy': C('neutral','utility'),
+  'chrome': C('neutral','browsing'), 'safari': C('neutral','browsing'), 'firefox': C('neutral','browsing'),
+  'google': C('neutral','browsing'), 'spotify': C('neutral','music'), 'apple music': C('neutral','music'),
+  'youtube music': C('neutral','music'), 'jiosaavn': C('neutral','music'), 'google pay': C('neutral','utility'),
+  'gpay': C('neutral','utility'), 'phonepe': C('neutral','utility'), 'paytm': C('neutral','utility'),
+  'linkedin': C('neutral','social'), 'gmail': C('productive','work'), 'outlook': C('productive','work'),
+  'slack': C('productive','work'), 'microsoft teams': C('productive','work'), 'teams': C('productive','work'),
+  'zoom': C('productive','work'), 'google meet': C('productive','work'), 'notion': C('productive','work'),
+  'google docs': C('productive','work'), 'docs': C('productive','work'), 'google sheets': C('productive','work'),
+  'sheets': C('productive','work'), 'google drive': C('productive','work'), 'drive': C('productive','work'),
+  'calendar': C('productive','work'), 'google calendar': C('productive','work'), 'todoist': C('productive','work'),
+  'trello': C('productive','work'), 'asana': C('productive','work'), 'evernote': C('productive','work'),
+  'onenote': C('productive','work'), 'notes': C('productive','work'), 'keep': C('productive','work'),
+  'google keep': C('productive','work'), 'word': C('productive','work'), 'microsoft word': C('productive','work'),
+  'excel': C('productive','work'), 'powerpoint': C('productive','work'), 'github': C('productive','work'),
+  'chatgpt': C('productive','work'), 'claude': C('productive','work'), 'duolingo': C('productive','learning'),
+  'coursera': C('productive','learning'), 'udemy': C('productive','learning'), 'khan academy': C('productive','learning'),
+  'byju\'s': C('productive','learning'), 'unacademy': C('productive','learning'), 'anki': C('productive','learning'),
+  'ankidroid': C('productive','learning'), 'kindle': C('productive','reading'), 'audible': C('productive','reading'),
+  'books': C('productive','reading'), 'google play books': C('productive','reading'), 'medium': C('neutral','reading'),
+  'headspace': C('productive','health'), 'calm': C('productive','health'), 'strava': C('productive','health'),
+  'fitbit': C('productive','health'), 'google fit': C('productive','health'), 'myfitnesspal': C('productive','health'),
+  'forest': C('productive','health'), 'healthifyme': C('productive','health')
+};
+const DISPLAY = {}; // lowercase -> nice name
+Object.keys(CATALOG).forEach(k => { DISPLAY[k] = k.replace(/\b[a-z]/g, c => c.toUpperCase()).replace('Youtube','YouTube').replace('Tiktok','TikTok').replace('Linkedin','LinkedIn').replace('Github','GitHub').replace('Chatgpt','ChatGPT').replace('Whatsapp','WhatsApp').replace('Phonepe','PhonePe').replace('Jiosaavn','JioSaavn').replace('Jiohotstar','JioHotstar').replace('Myfitnesspal','MyFitnessPal').replace('Onenote','OneNote').replace('Powerpoint','PowerPoint').replace('Healthifyme','HealthifyMe').replace('Ankidroid','AnkiDroid').replace('Gpay','GPay').replace('Byju\'S','BYJU\'S').replace('Mx ','MX ').replace('Bgmi','BGMI').replace('Pubg','PUBG').replace(/^X$/,'X'); });
+const ALIASES = { 'com.instagram.android':'instagram', 'com.whatsapp':'whatsapp', 'com.google.android.youtube':'youtube', 'yt':'youtube', 'insta':'instagram', 'fb':'facebook', 'x (twitter)':'x', 'twitter / x':'x', 'amazon shopping':'amazon', 'amazon prime video':'prime video', 'disney+ hotstar':'hotstar', 'netflix app':'netflix', 'microsoft outlook':'outlook', 'google chrome':'chrome', 'whatsapp business':'whatsapp', 'facebook messenger':'messenger', 'phonepe upi':'phonepe' };
+
+const canon = s => { let k = String(s || '').trim().toLowerCase().replace(/\s+/g, ' '); if (ALIASES[k]) k = ALIASES[k]; if (!CATALOG[k] && k.includes('.')) { const last = k.split('.').pop(); if (CATALOG[last]) k = last; } return k; };
+const niceName = raw => { const k = canon(raw); return DISPLAY[k] || String(raw).trim().replace(/\s+/g, ' '); };
+
+// ---------- state ----------
+const KEY = 'phone-time-coach.v1';
+const fresh = () => ({ entries: [], overrides: {}, limits: {}, committed: {}, goal: 180, sample: false });
+let S = fresh();
+try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(fresh(), JSON.parse(raw)); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+
+const pad = n => String(n).padStart(2, '0');
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => iso(new Date());
+const addDays = (isoStr, n) => { const [y, m, d] = isoStr.split('-').map(Number); return iso(new Date(y, m - 1, d + n)); };
+const dow = isoStr => { const [y, m, d] = isoStr.split('-').map(Number); return new Date(y, m - 1, d).getDay(); };
+const fmtDay = isoStr => { const [y, m, d] = isoStr.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }); };
+const shortDay = isoStr => { const [y, m, d] = isoStr.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'narrow' }); };
+const hm = mins => { mins = Math.round(mins); const h = Math.floor(mins / 60), m = mins % 60; return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m}m`; };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const info = app => { const k = canon(app); const base = CATALOG[k] || { cat: 'neutral', kind: 'other', unknown: true }; const cat = S.overrides[k] || base.cat; return { key: k, cat, kind: base.kind, unknown: !!base.unknown && !S.overrides[k] }; };
+
+function upsert(date, app, minutes) {
+  const k = canon(app); if (!k || !(minutes > 0)) return false;
+  const name = niceName(app);
+  const i = S.entries.findIndex(e => e.date === date && canon(e.app) === k);
+  const row = { date, app: name, minutes: Math.round(minutes) };
+  if (i >= 0) S.entries[i] = row; else S.entries.push(row);
+  return true;
+}
+
+// ---------- sample data ----------
+function makeSample() {
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const plan = [ ['Instagram', 78, 30], ['YouTube', 62, 35], ['WhatsApp', 44, 15], ['Chrome', 26, 12], ['Gmail', 18, 8],
+    ['Netflix', 20, 30], ['Slack', 22, 10], ['Kindle', 14, 10], ['Reddit', 24, 14], ['Spotify', 12, 6], ['Duolingo', 9, 4], ['Amazon', 10, 10], ['Google Maps', 6, 5] ];
+  const end = today(); const out = [];
+  for (let d = 29; d >= 0; d--) {
+    const date = addDays(end, -d); const wk = dow(date); const weekend = wk === 0 || wk === 6;
+    const drift = 1 + (29 - d) * 0.006;
+    plan.forEach(([app, base, spread]) => {
+      let m = base + (rnd() - 0.5) * 2 * spread;
+      const k = canon(app); const c = CATALOG[k];
+      if (weekend && c.cat === 'distracting') m *= 1.45;
+      if (weekend && c.kind === 'work') m *= 0.25;
+      if (c.cat === 'distracting') m *= drift;
+      if ((app === 'Netflix' || app === 'Amazon') && rnd() < 0.35) m = 0;
+      if (m >= 2) out.push({ date, app, minutes: Math.round(m) });
+    });
+  }
+  return out;
+}
+if (!S.entries.length && !S.sample && !S.seenSample) { S.entries = makeSample(); S.sample = true; S.seenSample = true; S.limits = { instagram: 45 }; }
+
+// ---------- analysis ----------
+function analyse(days) {
+  const end = today(); const dates = []; for (let i = days - 1; i >= 0; i--) dates.push(addDays(end, -i));
+  const set = new Set(dates);
+  const byDay = Object.fromEntries(dates.map(d => [d, { productive: 0, neutral: 0, distracting: 0, total: 0, apps: {} }]));
+  const apps = {};
+  S.entries.forEach(e => {
+    if (!set.has(e.date)) return; const inf = info(e.app); const day = byDay[e.date];
+    day[inf.cat] += e.minutes; day.total += e.minutes; day.apps[inf.key] = (day.apps[inf.key] || 0) + e.minutes;
+    const a = apps[inf.key] || (apps[inf.key] = { key: inf.key, name: e.app, cat: inf.cat, kind: inf.kind, unknown: inf.unknown, total: 0, days: 0 });
+    a.total += e.minutes; a.name = e.app;
+  });
+  const logged = dates.filter(d => byDay[d].total > 0);
+  const n = Math.max(1, logged.length);
+  Object.values(apps).forEach(a => { a.avg = a.total / n; a.days = logged.filter(d => byDay[d].apps[a.key]).length; });
+  const sum = k => logged.reduce((s, d) => s + byDay[d][k], 0);
+  const tot = { productive: sum('productive'), neutral: sum('neutral'), distracting: sum('distracting'), total: sum('total') };
+  const avg = { productive: tot.productive / n, neutral: tot.neutral / n, distracting: tot.distracting / n, total: tot.total / n };
+  const score = tot.total ? Math.round(100 * (tot.productive + 0.5 * tot.neutral) / tot.total) : 0;
+  const wkd = logged.filter(d => dow(d) % 6 !== 0), wke = logged.filter(d => dow(d) % 6 === 0);
+  const avgOf = (list, k) => list.length ? list.reduce((s, d) => s + byDay[d][k], 0) / list.length : null;
+  const half = Math.floor(logged.length / 2);
+  const first = logged.slice(0, half), second = logged.slice(logged.length - half);
+  return { days, dates, byDay, logged, n, apps: Object.values(apps).sort((a, b) => b.total - a.total), tot, avg, score,
+    weekday: { total: avgOf(wkd, 'total'), distracting: avgOf(wkd, 'distracting') }, weekend: { total: avgOf(wke, 'total'), distracting: avgOf(wke, 'distracting') },
+    trend: half >= 2 ? { first: avgOf(first, 'distracting'), second: avgOf(second, 'distracting') } : null,
+    goalDays: logged.filter(d => byDay[d].total <= S.goal).length };
+}
+
+// ---------- rendering: overview ----------
+let range = 7; try { range = Number(localStorage.getItem(KEY + '.range')) || 7; } catch (e) {}
+const $ = s => document.querySelector(s);
+
+function scoreBand(s) { return s >= 65 ? ['good', 'Focused'] : s >= 45 ? ['warn', 'Mixed'] : ['bad', 'Drifting']; }
+const ICON = {
+  up: '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 12l5-5 3 3 4-5" fill="none" stroke="var(--bad)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  down: '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 6l5 5 3-3 4 5" fill="none" stroke="var(--good)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  warn: '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 2l7.5 13h-15z" fill="none" stroke="var(--warn)" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 7v3.5M9 12.6v.1" stroke="var(--warn)" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  ok: '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7" fill="none" stroke="var(--good)" stroke-width="1.8"/><path d="M5.8 9.2l2.2 2.2 4.2-4.4" fill="none" stroke="var(--good)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  info: '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7" fill="none" stroke="var(--muted)" stroke-width="1.8"/><path d="M9 8v4.5M9 5.4v.1" stroke="var(--muted)" stroke-width="1.8" stroke-linecap="round"/></svg>'
+};
+
+function renderOverview() {
+  const A = analyse(range);
+  $('#rangeLabel').textContent = `Last ${range} days · ${A.logged.length} day${A.logged.length === 1 ? '' : 's'} with data`;
+  document.querySelectorAll('[data-range]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.range) === range)));
+  if (!A.logged.length) {
+    $('#verdict').innerHTML = 'No usage saved for this period yet. Go to <a href="#log">Add data</a> and paste today\'s screen time to see your analysis.';
+    $('#kpis').innerHTML = ''; $('#dayChart').innerHTML = '<p class="muted">Your daily chart appears here once you add data.</p>';
+    $('#topApps').innerHTML = ''; $('#investSplit').innerHTML = ''; $('#insights').innerHTML = ''; return;
+  }
+  const yearlyH = A.avg.distracting * 365 / 60;
+  $('#verdict').innerHTML = `You spend <b>${hm(A.avg.total)}</b> a day on your phone. <b>${hm(A.avg.productive)}</b> goes to productive apps and <b>${hm(A.avg.distracting)}</b> to distractions. At this pace that's <b>${Math.round(yearlyH)} hours a year</b> of distraction, about ${Math.round(yearlyH / 16)} waking days.`;
+
+  const [band, bandLabel] = scoreBand(A.score);
+  const overGoal = A.avg.total - S.goal;
+  const topWaste = A.apps.find(a => a.cat === 'distracting');
+  $('#kpis').innerHTML = `
+    <div class="kpi"><span class="eyebrow">Focus score</span><span class="val">${A.score}<small> / 100</small></span><span class="pill ${band}">${bandLabel}</span></div>
+    <div class="kpi"><span class="eyebrow">Avg screen time</span><span class="val">${hm(A.avg.total)}</span><span class="sub">${overGoal > 0 ? `${hm(overGoal)} over your ${hm(S.goal)} goal` : `within your ${hm(S.goal)} goal`} · goal met ${A.goalDays}/${A.logged.length} days</span></div>
+    <div class="kpi"><span class="eyebrow">Invested / day</span><span class="val" style="color:var(--fg)">${hm(A.avg.productive)}</span><span class="sub"><i class="sw productive"></i> ${Math.round(100 * A.tot.productive / A.tot.total)}% of your time</span></div>
+    <div class="kpi"><span class="eyebrow">Lost / day</span><span class="val">${hm(A.avg.distracting)}</span><span class="sub"><i class="sw distracting"></i> ${Math.round(100 * A.tot.distracting / A.tot.total)}%${topWaste ? ` · mostly ${esc(topWaste.name)}` : ''}</span></div>`;
+
+  renderDayChart(A);
+
+  const top = A.apps.slice(0, 8); const max = Math.max(...top.map(a => a.avg), 1);
+  $('#topApps').innerHTML = top.map(a => `<div class="approw" title="${esc(a.name)}: ${CAT[a.cat]}"><span class="name">${esc(a.name)}</span><span class="bar"><i style="width:${(100 * a.avg / max).toFixed(1)}%;background:var(--${a.cat})"></i></span><span class="min">${hm(a.avg)}</span></div>`).join('')
+    + (A.apps.length > 8 ? `<p class="muted" style="font-size:.82rem">+ ${A.apps.length - 8} more apps · <a href="#apps">see all</a></p>` : '');
+
+  const inv = A.apps.filter(a => a.cat === 'productive').slice(0, 4), wst = A.apps.filter(a => a.cat === 'distracting').slice(0, 4);
+  const li = list => list.length ? `<ul>${list.map(a => `<li>${esc(a.name)} <span class="muted num">${hm(a.total)}</span></li>`).join('')}</ul>` : '<p class="muted" style="font-size:.85rem">Nothing yet</p>';
+  $('#investSplit').innerHTML = `<div><span class="eyebrow"><i class="sw productive"></i> Invested · ${hm(A.tot.productive)}</span>${li(inv)}</div><div><span class="eyebrow"><i class="sw distracting"></i> Wasted · ${hm(A.tot.distracting)}</span>${li(wst)}</div>`;
+
+  const ins = [];
+  if (A.trend && A.trend.first > 0) {
+    const ch = (A.trend.second - A.trend.first) / A.trend.first;
+    if (ch > 0.08) ins.push(['up', `Distracting time is rising: ${hm(A.trend.second)}/day recently vs ${hm(A.trend.first)} earlier in this period (+${Math.round(ch * 100)}%).`]);
+    else if (ch < -0.08) ins.push(['down', `Distracting time is falling: ${hm(A.trend.second)}/day recently vs ${hm(A.trend.first)} earlier (${Math.round(ch * 100)}%). Keep going.`]);
+  }
+  if (A.weekend.distracting != null && A.weekday.distracting != null && A.weekday.distracting > 0 && A.weekend.distracting > A.weekday.distracting * 1.25)
+    ins.push(['warn', `Weekends are your weak spot: ${hm(A.weekend.distracting)} of distraction a day vs ${hm(A.weekday.distracting)} on weekdays.`]);
+  if (topWaste) ins.push(['warn', `${esc(topWaste.name)} alone takes ${hm(topWaste.avg)} a day, ${Math.round(topWaste.avg * 30 / 60)} hours a month.`]);
+  Object.entries(S.limits).forEach(([k, lim]) => {
+    if (!lim) return; const kept = A.logged.filter(d => (A.byDay[d].apps[k] || 0) <= lim).length;
+    ins.push([kept === A.logged.length ? 'ok' : 'info', `${esc(DISPLAY[k] || k)} limit of ${hm(lim)}: kept on ${kept} of ${A.logged.length} days.`]);
+  });
+  const unknown = A.apps.filter(a => a.unknown);
+  if (unknown.length) ins.push(['info', `${unknown.length} app${unknown.length > 1 ? 's are' : ' is'} unclassified and counted as neutral (${unknown.slice(0, 3).map(a => esc(a.name)).join(', ')}). <a href="#apps">Classify them</a> for a truer score.`]);
+  if (A.tot.productive / A.tot.total >= 0.35) ins.push(['ok', `${Math.round(100 * A.tot.productive / A.tot.total)}% of your phone time is productive. That's a strong base to build on.`]);
+  $('#insights').innerHTML = ins.slice(0, 5).map(([ic, t]) => `<li>${ICON[ic]}<span>${t}</span></li>`).join('');
+}
+
+function renderDayChart(A) {
+  const el = $('#dayChart'); const W = Math.max(280, el.clientWidth || 600), H = 230;
+  const m = { t: 12, r: 8, b: 26, l: 40 }; const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const maxV = Math.max(S.goal, ...A.dates.map(d => A.byDay[d].total), 60);
+  const step = maxV > 600 ? 180 : maxV > 300 ? 120 : 60; const top = Math.ceil(maxV / step) * step;
+  const y = v => m.t + ih - (v / top) * ih; const bw = iw / A.dates.length; const barW = Math.max(4, Math.min(34, bw * 0.62));
+  let g = '';
+  for (let v = 0; v <= top; v += step) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${m.l - 8}" y="${y(v) + 4}" text-anchor="end">${v ? hm(v) : '0'}</text>`;
+  const labelEvery = A.dates.length > 14 ? 5 : A.dates.length > 7 ? 2 : 1;
+  A.dates.forEach((d, i) => {
+    const day = A.byDay[d]; const cx = m.l + bw * i + bw / 2; const x = cx - barW / 2; let acc = 0;
+    const segs = ['productive', 'neutral', 'distracting'].filter(k => day[k] > 0);
+    segs.forEach((k, j) => {
+      const y0 = y(acc), y1 = y(acc + day[k]); acc += day[k];
+      const h = Math.max(0, y0 - y1 - (j < segs.length - 1 ? 2 : 0)); const isTop = j === segs.length - 1; const r = Math.min(4, barW / 2, h);
+      g += isTop
+        ? `<path d="M${x},${y0} V${y1 + r} Q${x},${y1} ${x + r},${y1} H${x + barW - r} Q${x + barW},${y1} ${x + barW},${y1 + r} V${y0} Z" fill="var(--${k})"/>`
+        : `<rect x="${x}" y="${y0 - h}" width="${barW}" height="${h}" fill="var(--${k})"/>`;
+    });
+    if (!day.total) g += `<rect x="${x}" y="${y(0) - 2}" width="${barW}" height="2" fill="var(--line)"/>`;
+    if (i % labelEvery === 0 || i === A.dates.length - 1) g += `<text x="${cx}" y="${H - 8}" text-anchor="middle">${A.dates.length > 7 ? d.slice(8).replace(/^0/, '') : shortDay(d)}</text>`;
+    g += `<rect class="hit" data-i="${i}" x="${m.l + bw * i}" y="${m.t}" width="${bw}" height="${ih}" fill="transparent"/>`;
+  });
+  g += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(S.goal)}" y2="${y(S.goal)}" stroke="var(--goal)" stroke-width="1.5" stroke-dasharray="4 3" pointer-events="none"/>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Stacked daily screen time for the last ${A.days} days">${g}</svg><div class="tip" hidden></div>`;
+  const tip = el.querySelector('.tip');
+  el.querySelectorAll('.hit').forEach(r => {
+    const show = ev => {
+      const i = Number(r.dataset.i), d = A.dates[i], day = A.byDay[d];
+      const topApp = Object.entries(day.apps).sort((a, b) => b[1] - a[1])[0];
+      tip.innerHTML = `<b>${fmtDay(d)}</b>` + (day.total ? `<div class="row"><span>Total</span><span>${hm(day.total)}</span></div><div class="row"><span>Productive</span><span>${hm(day.productive)}</span></div><div class="row"><span>Neutral</span><span>${hm(day.neutral)}</span></div><div class="row"><span>Distracting</span><span>${hm(day.distracting)}</span></div>${topApp ? `<div class="row"><span>Top app</span><span>${esc(DISPLAY[topApp[0]] || topApp[0])}</span></div>` : ''}` : '<div>No data saved</div>');
+      tip.hidden = false;
+      const bx = m.l + (W > 0 ? (i + 0.5) * iw / A.dates.length : 0); const scale = el.clientWidth / W;
+      let left = bx * scale + 12; if (left + 170 > el.clientWidth) left = bx * scale - 182; tip.style.left = Math.max(0, left) + 'px'; tip.style.top = '8px';
+    };
+    r.addEventListener('pointerenter', show); r.addEventListener('pointerdown', show);
+    r.addEventListener('pointerleave', () => { tip.hidden = true; });
+  });
+}
+
+// ---------- coach ----------
+const HOW = {
+  limit: app => ({ Android: `Settings → Digital Wellbeing & parental controls → Dashboard → ${app} → App timer.`, iPhone: `Settings → Screen Time → App Limits → Add Limit → pick ${app}.` }),
+  notif: app => ({ Android: `Long-press ${app} → App info → Notifications → turn off everything except messages.`, iPhone: `Settings → Notifications → ${app} → turn off Allow Notifications, or keep only messages.` }),
+  grayscale: () => ({ Android: 'Settings → Digital Wellbeing → Bedtime mode → Customise → Greyscale. Or Accessibility → Colour correction → Greyscale.', iPhone: 'Settings → Accessibility → Display & Text Size → Colour Filters → Greyscale. Add it to the Accessibility Shortcut (triple-click side button).' }),
+  focus: () => ({ Android: 'Settings → Digital Wellbeing → Focus mode → choose distracting apps → Set a schedule.', iPhone: 'Settings → Focus → + → Work → choose allowed apps only → add a schedule.' }),
+  bedtime: () => ({ Android: 'Settings → Digital Wellbeing → Bedtime mode → set your hours, turn on Do Not Disturb and Greyscale.', iPhone: 'Settings → Screen Time → Downtime → Scheduled, and Settings → Focus → Sleep.' })
+};
+function buildTips() {
+  const A = analyse(14); const tips = [];
+  if (!A.logged.length) return tips;
+  const perMonth = minsPerDay => Math.round(Math.max(0, minsPerDay) * 30 / 60);
+  A.apps.filter(a => a.cat === 'distracting' && a.avg >= 15).slice(0, 5).forEach(a => {
+    const target = a.kind === 'games' ? 0 : Math.min(30, Math.round(a.avg / 2 / 5) * 5 || 15);
+    const saved = a.avg - target; const name = esc(a.name);
+    const kinds = {
+      social: { title: `Cap ${name} at ${target} minutes a day`, body: `You average ${hm(a.avg)} a day on ${name}. Social feeds are built to have no stopping point, so give yourself one. Also move the app off your home screen into a folder on the last page: the extra two seconds breaks the automatic tap.`, how: HOW.limit(a.name), id: 'lim-' + a.key },
+      video: { title: `Turn off autoplay and cap ${name} at ${target} minutes`, body: `${name} takes ${hm(a.avg)} a day. Autoplay turns one video into ten. Decide what you'll watch before opening the app, watch one thing, then close it. Keep video off your phone in bed.`, how: { Autoplay: `${a.name} → profile → Settings → Autoplay → off.`, Android: HOW.limit(a.name).Android, iPhone: HOW.limit(a.name).iPhone }, id: 'vid-' + a.key },
+      games: { title: `Make ${name} a reward, not a reflex`, body: `${name} takes ${hm(a.avg)} a day. Play only after your most important task of the day is done, and uninstall it Monday to Friday if that fails. Your progress is saved to your account.`, how: HOW.limit(a.name), id: 'game-' + a.key },
+      shopping: { title: `Use a 48-hour rule for ${name}`, body: `You browse ${name} for ${hm(a.avg)} a day. Add items to the wishlist and buy only if you still want them in 48 hours. Remove saved cards so buying takes effort.`, how: HOW.notif(a.name), id: 'shop-' + a.key },
+      news: { title: `Batch news into two 10-minute slots`, body: `${name} takes ${hm(a.avg)} a day. Checking all day doesn't make you better informed. Read once after breakfast and once in the evening.`, how: HOW.notif(a.name), id: 'news-' + a.key }
+    };
+    const t = kinds[a.kind] || { title: `Cap ${name} at ${target} minutes a day`, body: `You average ${hm(a.avg)} a day on ${name}.`, how: HOW.limit(a.name), id: 'lim-' + a.key };
+    tips.push(Object.assign(t, { saved, setLimit: { key: a.key, min: target || 15 } }));
+    if (a.kind === 'social' && a.avg >= 45) tips.push({ id: 'notif-' + a.key, title: `Silence ${name} notifications`, body: `Most ${name} sessions start with a notification. Keep direct messages, turn off likes, suggestions and "you might have missed" alerts.`, how: HOW.notif(a.name), saved: a.avg * 0.2 });
+  });
+  if (A.avg.total > S.goal) tips.push({ id: 'grayscale', title: 'Switch your phone to greyscale', body: `You're ${hm(A.avg.total - S.goal)} a day over your ${hm(S.goal)} goal. Colour makes feeds rewarding to scroll. In greyscale, the phone stays useful but gets boring, and people typically cut screen time by 20–40 minutes a day.`, how: HOW.grayscale(), saved: Math.min(40, (A.avg.total - S.goal) * 0.4) });
+  if (A.avg.distracting > 60) tips.push({ id: 'focus', title: 'Schedule a daily focus block', body: `Block distracting apps for one fixed 2-hour window (for example 10:00–12:00) when your most important work happens. The block decides for you, so you don't spend willpower on it.`, how: HOW.focus(), saved: A.avg.distracting * 0.15 });
+  if (A.weekend.distracting != null && A.weekday.distracting && A.weekend.distracting > A.weekday.distracting * 1.25)
+    tips.push({ id: 'weekend', title: 'Plan your weekend mornings before Friday night', body: `On weekends you spend ${hm(A.weekend.distracting - A.weekday.distracting)} more a day on distractions. Empty time fills with the phone. Put one plan in each weekend morning: a walk, sport, a friend, a class. Leave the phone in another room until noon.`, how: null, saved: (A.weekend.distracting - A.weekday.distracting) * 2 / 7 });
+  if (A.avg.distracting > 45) tips.push({ id: 'bedtime', title: 'Charge your phone outside the bedroom', body: 'Late-night scrolling costs both time and sleep. Buy a cheap alarm clock, set bedtime mode 30 minutes before sleep and charge the phone in another room.', how: HOW.bedtime(), saved: 20 });
+  if (A.tot.productive / A.tot.total < 0.25) {
+    const learn = A.apps.find(a => a.cat === 'productive' && (a.kind === 'learning' || a.kind === 'reading'));
+    tips.push({ id: 'swap', title: learn ? `Swap one scroll session for ${esc(learn.name)}` : 'Swap one scroll session for something that grows you', body: `Only ${Math.round(100 * A.tot.productive / A.tot.total)}% of your phone time is productive. Put ${learn ? esc(learn.name) : 'a reading or learning app (Kindle, Duolingo, a podcast)'} where your most-used distracting app sits on the home screen. When you reach for it on autopilot, you open the better habit. 15 minutes a day is 90 hours a year.`, how: null, saved: 15, invest: true });
+  }
+  tips.push({ id: 'review', title: 'Do a 2-minute review every Sunday', body: 'Open this page each Sunday, check whether your score went up, and commit to one new change for the week. Small weekly adjustments beat a single big detox.', how: null, saved: 0 });
+  tips.forEach(t => { t.month = perMonth(t.saved); });
+  return tips.sort((a, b) => (!!S.committed[b.id] - !!S.committed[a.id]) || b.saved - a.saved);
+}
+function renderCoach() {
+  const tips = buildTips(); const el = $('#tips');
+  if (!tips.length) { el.innerHTML = '<div class="panel"><p class="muted">Add a few days of usage in <a href="#log">Add data</a> and your personal plan appears here.</p></div>'; return; }
+  el.innerHTML = tips.map(t => {
+    const c = !!S.committed[t.id];
+    const how = t.how ? `<details class="how"><summary>How to set it up</summary><dl>${Object.entries(t.how).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></details>` : '';
+    const gain = t.month ? `<span class="pill good">${t.invest ? 'Invest' : 'Win back'} ~${t.month} h / month</span>` : '<span class="pill">Habit</span>';
+    return `<article class="tipcard${c ? ' committed' : ''}"><div class="tiphead"><h3>${t.title}</h3>${gain}</div><p>${t.body}</p>${how}<div class="row-actions"><button class="btn small${c ? ' primary' : ''}" type="button" data-commit="${esc(t.id)}" aria-pressed="${c}">${c ? 'Committed' : 'Commit'}</button>${t.setLimit && !S.limits[t.setLimit.key] && t.setLimit.min ? `<button class="btn small" type="button" data-setlimit="${esc(t.setLimit.key)}" data-min="${t.setLimit.min}">Track a ${t.setLimit.min}-min limit here</button>` : ''}</div></article>`;
+  }).join('');
+}
+document.addEventListener('click', ev => {
+  const c = ev.target.closest('[data-commit]'); if (c) { const id = c.dataset.commit; if (S.committed[id]) delete S.committed[id]; else S.committed[id] = today(); save(); renderCoach(); return; }
+  const l = ev.target.closest('[data-setlimit]'); if (l) { S.limits[l.dataset.setlimit] = Number(l.dataset.min); save(); renderCoach(); }
+});
+
+// ---------- log ----------
+function parseDuration(str, unitHint) {
+  const s = String(str).trim().toLowerCase(); if (!s) return NaN;
+  if (/^\d+:\d{1,2}(:\d{1,2})?$/.test(s)) { const p = s.split(':').map(Number); return p.length === 3 ? p[0] * 60 + p[1] + p[2] / 60 : p[0] * 60 + p[1]; }
+  let total = 0, hit = false; const re = /(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b/g; let mm;
+  while ((mm = re.exec(s))) { hit = true; const v = parseFloat(mm[1]), u = mm[2][0]; total += u === 'h' ? v * 60 : u === 's' ? v / 60 : v; }
+  if (hit) return total;
+  if (/^\d+(\.\d+)?$/.test(s)) { const v = parseFloat(s); return unitHint === 'ms' ? v / 60000 : unitHint === 's' ? v / 60 : unitHint === 'h' ? v * 60 : v; }
+  return NaN;
+}
+function parseDate(str) {
+  const s = String(str).trim(); let m;
+  if ((m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/))) return `${m[1]}-${pad(+m[2])}-${pad(+m[3])}`;
+  if ((m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/))) { let d = +m[1], mo = +m[2]; if (mo > 12) [d, mo] = [mo, d]; return `${m[3]}-${pad(mo)}-${pad(d)}`; }
+  const t = Date.parse(s); return isNaN(t) ? null : iso(new Date(t));
+}
+function splitCsv(line, delim) {
+  const out = []; let cur = '', q = false;
+  for (let i = 0; i < line.length; i++) { const ch = line[i]; if (q) { if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; } else if (ch === '"') q = true; else if (ch === delim) { out.push(cur); cur = ''; } else cur += ch; }
+  out.push(cur); return out.map(x => x.trim());
+}
+function importText(text, fallbackDate) {
+  const t = text.trim(); if (!t) return { error: 'Paste some usage data or choose a file first.' };
+  if (t[0] === '{') {
+    try { const o = JSON.parse(t); if (!Array.isArray(o.entries)) throw 0; S = Object.assign(fresh(), o); S.sample = false; S.seenSample = true; save(); return { restored: S.entries.length }; }
+    catch (e) { return { error: 'That looks like a backup but it could not be read. Copy the whole backup text and try again.' }; }
+  }
+  const lines = t.split(/\r?\n/).filter(l => l.trim()); const first = lines[0];
+  const delim = ['\t', ';', ','].find(d => first.includes(d) && lines.slice(0, 5).every(l => l.includes(d)));
+  let added = 0, skipped = 0;
+  if (S.sample) { S.entries = []; S.sample = false; S.limits = {}; }
+  if (delim) {
+    const head = splitCsv(first, delim).map(h => h.toLowerCase());
+    const hasHeader = head.some(h => /app|name|package|usage|time|duration|minutes|date/.test(h));
+    const find = re => head.findIndex(h => re.test(h));
+    let ai = hasHeader ? find(/app|name|package/) : 0, di = hasHeader ? find(/date|day/) : -1, ti = hasHeader ? find(/usage|duration|screen|minutes|mins|time|seconds|total/) : 1;
+    if (ti === di && ti >= 0) ti = head.findIndex((h, i) => i !== di && /usage|duration|minutes|mins|seconds|total/.test(h));
+    const th = ti >= 0 ? head[ti] || '' : ''; const unit = /\bms\b|milli/.test(th) ? 'ms' : /sec/.test(th) ? 's' : /hour|\(h\)/.test(th) ? 'h' : 'm';
+    (hasHeader ? lines.slice(1) : lines).forEach(l => {
+      const c = splitCsv(l, delim); const date = di >= 0 ? parseDate(c[di]) : fallbackDate; const mins = parseDuration(c[ti] ?? '', unit);
+      if (date && c[ai] && mins > 0 && upsert(date, c[ai], mins)) added++; else skipped++;
+    });
+  } else {
+    lines.forEach(l => {
+      const m = l.trim().match(/^(.+?)[\s:–-]+((?:\d+(?:\.\d+)?\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b\s*)+|\d+:\d{2}(?::\d{2})?|\d+)\s*$/i);
+      if (m && upsert(fallbackDate, m[1].replace(/[\s:–-]+$/, ''), parseDuration(m[2], 'm'))) added++; else skipped++;
+    });
+  }
+  save(); return { added, skipped };
+}
+
+function renderLog() {
+  if (!$('#qDate').value) $('#qDate').value = today(); if (!$('#pDate').value) $('#pDate').value = today();
+  $('#appNames').innerHTML = Object.keys(DISPLAY).map(k => `<option value="${esc(DISPLAY[k])}"></option>`).join('');
+  const rows = S.entries.slice().sort((a, b) => b.date.localeCompare(a.date) || b.minutes - a.minutes);
+  $('#entryCount').textContent = `${rows.length} entr${rows.length === 1 ? 'y' : 'ies'}${S.sample ? ' (example data)' : ''}`;
+  const shown = rows.slice(0, 60);
+  $('#entryTable tbody').innerHTML = shown.length ? shown.map(e => { const inf = info(e.app); return `<tr><td class="num">${e.date}</td><td>${esc(e.app)}</td><td><span class="catdot"><i class="sw ${inf.cat}"></i>${CAT[inf.cat]}</span></td><td class="r num">${e.minutes}</td><td class="r"><button class="btn small" type="button" data-del="${esc(e.date)}|${esc(inf.key)}" aria-label="Delete ${esc(e.app)} on ${e.date}">Delete</button></td></tr>`; }).join('')
+    + (rows.length > 60 ? `<tr><td colspan="5" class="muted">Showing the latest 60 of ${rows.length}.</td></tr>` : '') : '<tr><td colspan="5" class="muted">No entries yet. Add your first app above.</td></tr>';
+}
+$('#entryTable').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-del]'); if (!b) return; const [d, k] = b.dataset.del.split('|');
+  S.entries = S.entries.filter(e => !(e.date === d && canon(e.app) === k)); save(); renderAll();
+});
+$('#quickForm').addEventListener('submit', ev => {
+  ev.preventDefault(); const date = $('#qDate').value, app = $('#qApp').value, mins = Number($('#qMin').value);
+  if (S.sample) { S.entries = []; S.sample = false; S.limits = {}; }
+  if (upsert(date, app, mins)) { save(); const inf = info(app); $('#quickStatus').className = 'status ok'; $('#quickStatus').textContent = `Saved ${niceName(app)}: ${hm(mins)} on ${fmtDay(date)} (${CAT[inf.cat]}).`; $('#qApp').value = ''; $('#qMin').value = ''; $('#qApp').focus(); renderAll(); }
+  else { $('#quickStatus').className = 'status err'; $('#quickStatus').textContent = 'Enter an app name and minutes between 1 and 1440.'; }
+});
+$('#pFile').addEventListener('change', () => { const f = $('#pFile').files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { $('#pText').value = String(r.result); $('#pStatus').className = 'status'; $('#pStatus').textContent = `Loaded ${f.name}. Press Import.`; }; r.readAsText(f); });
+$('#pImport').addEventListener('click', () => {
+  const res = importText($('#pText').value, $('#pDate').value || today()); const st = $('#pStatus');
+  if (res.error) { st.className = 'status err'; st.textContent = res.error; return; }
+  if (res.restored != null) { st.className = 'status ok'; st.textContent = `Backup restored: ${res.restored} entries.`; }
+  else if (!res.added) { st.className = 'status err'; st.textContent = 'No lines could be read. Use one app per line like "Instagram 1h 20m", or a CSV with app and time columns.'; }
+  else { st.className = 'status ok'; st.textContent = `Imported ${res.added} entr${res.added === 1 ? 'y' : 'ies'}${res.skipped ? `, skipped ${res.skipped} line${res.skipped === 1 ? '' : 's'} that had no app or time` : ''}.`; $('#pText').value = ''; }
+  renderAll();
+});
+$('#copyBackup').addEventListener('click', () => {
+  const txt = JSON.stringify(S); const ta = $('#backupText'); ta.value = txt; const st = $('#backupStatus');
+  const fallback = () => { ta.hidden = false; ta.focus(); ta.select(); st.className = 'status'; st.textContent = 'Copy the selected text below and keep it somewhere safe.'; };
+  try { navigator.clipboard.writeText(txt).then(() => { ta.hidden = true; st.className = 'status ok'; st.textContent = 'Backup copied. Paste it into a note or email to yourself.'; }, fallback); } catch (e) { fallback(); }
+});
+$('#wipe').addEventListener('click', () => { $('#wipeConfirm').hidden = false; });
+$('#wipeNo').addEventListener('click', () => { $('#wipeConfirm').hidden = true; });
+$('#wipeYes').addEventListener('click', () => { S = fresh(); S.seenSample = true; save(); $('#wipeConfirm').hidden = true; $('#backupStatus').className = 'status ok'; $('#backupStatus').textContent = 'All data deleted.'; renderAll(); });
+$('#clearSample').addEventListener('click', () => { S.entries = []; S.sample = false; S.limits = {}; S.committed = {}; save(); location.hash = '#log'; renderAll(); });
+
+// ---------- apps ----------
+function renderApps() {
+  const A = analyse(30); const tb = $('#appTable tbody');
+  tb.innerHTML = A.apps.length ? A.apps.map(a => {
+    const lim = S.limits[a.key] || ''; const kept = lim ? `${A.logged.filter(d => (A.byDay[d].apps[a.key] || 0) <= lim).length}/${A.logged.length} days` : '—';
+    return `<tr><td>${esc(a.name)}${a.unknown ? ' <span class="pill warn">unclassified</span>' : ''}</td><td><span class="catdot"><i class="sw ${a.cat}"></i><select data-cat="${esc(a.key)}" aria-label="Category for ${esc(a.name)}">${Object.entries(CAT).map(([k, v]) => `<option value="${k}"${k === a.cat ? ' selected' : ''}>${v}</option>`).join('')}</select></span></td><td class="r num">${hm(a.avg)}</td><td class="r"><input class="lim" type="number" min="0" max="1440" step="5" value="${lim}" placeholder="none" data-lim="${esc(a.key)}" aria-label="Daily limit for ${esc(a.name)} in minutes"></td><td class="r num">${kept}</td></tr>`;
+  }).join('') : '<tr><td colspan="5" class="muted">Apps appear here once you add usage.</td></tr>';
+  $('#goalInput').value = S.goal;
+}
+$('#appTable').addEventListener('change', ev => {
+  const s = ev.target.closest('[data-cat]'); if (s) { S.overrides[s.dataset.cat] = s.value; save(); renderAll(); return; }
+  const l = ev.target.closest('[data-lim]'); if (l) { const v = Number(l.value); if (v > 0) S.limits[l.dataset.lim] = v; else delete S.limits[l.dataset.lim]; save(); renderAll(); }
+});
+$('#goalInput').addEventListener('change', () => { const v = Number($('#goalInput').value); if (v >= 30 && v <= 1000) { S.goal = v; save(); $('#goalStatus').className = 'status ok'; $('#goalStatus').textContent = `Goal set to ${hm(v)} a day.`; renderAll(); } else { $('#goalStatus').className = 'status err'; $('#goalStatus').textContent = 'Choose between 30 and 1000 minutes.'; } });
+
+// ---------- routing ----------
+const VIEWS = ['overview', 'coach', 'log', 'apps'];
+function route() {
+  const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
+  document.querySelectorAll('[data-view]').forEach(s => { s.hidden = s.dataset.view !== v; });
+  document.querySelectorAll('[data-tab]').forEach(a => { if (a.dataset.tab === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  if (v === 'overview') renderOverview();
+}
+function renderAll() { $('#sampleBanner').hidden = !S.sample; renderOverview(); renderCoach(); renderLog(); renderApps(); }
+document.querySelectorAll('[data-range]').forEach(b => b.addEventListener('click', () => { range = Number(b.dataset.range); try { localStorage.setItem(KEY + '.range', range); } catch (e) {} renderOverview(); }));
+window.addEventListener('hashchange', route);
+let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(renderOverview, 150); });
+save(); renderAll(); route();
+})();
+</script>
