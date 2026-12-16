@@ -9,6 +9,7 @@
 #   bash ~/bot/trading_bot/deploy/install.sh --api-key rh-api-XXXX   # save the key Robinhood gives you
 #   bash ~/bot/trading_bot/deploy/install.sh --live 100              # REAL trading, max $100 per buy
 #   bash ~/bot/trading_bot/deploy/install.sh --paper                 # back to paper trading
+#   bash ~/bot/trading_bot/deploy/install.sh --paper-cash 500        # restart paper trading with $500 pretend cash
 #   bash ~/bot/trading_bot/deploy/install.sh --status                # is it running, what did it do
 #   bash ~/bot/trading_bot/deploy/install.sh --update                # pull the latest code and restart
 #   sudo systemctl stop tradingbot                                   # kill switch
@@ -24,6 +25,7 @@ STATE_DIR="$HOME/bot-state"
 ENV_FILE="$HOME/.robinhood.env"
 UNIT=/etc/systemd/system/tradingbot.service
 PY="$APP_DIR/.venv/bin/python"
+PAPER_CASH_FILE="$STATE_DIR/paper-cash"   # starting cash for paper mode; default 10000
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
@@ -106,12 +108,37 @@ print(base64.b64encode(bytes(k.verify_key)).decode())')
 
 write_unit() {  # write_unit paper | write_unit live MAX_USD
   local mode="$1" sed_args=(-e "s#/home/ubuntu#$HOME#g" -e "s#^User=ubuntu\$#User=$(id -un)#")
+  if [ "$mode" = paper ] && [ -s "$PAPER_CASH_FILE" ]; then
+    sed_args+=(-e "s#-m tradingbot paper \\\\#-m tradingbot paper --cash $(cat "$PAPER_CASH_FILE") \\\\#")
+  fi
   if [ "$mode" = live ]; then
     sed_args+=(-e "s#-m tradingbot paper \\\\#-m tradingbot live --broker robinhood --max-order-usd $2 --yes-i-understand \\\\#"
                -e "s#bot-state/paper.json#bot-state/live.json#")
   fi
   sed "${sed_args[@]}" "$APP_DIR/deploy/tradingbot.service" | sudo tee "$UNIT" >/dev/null
   sudo systemctl daemon-reload
+}
+
+is_live() { grep -q ' live --broker robinhood' "$UNIT" 2>/dev/null; }
+
+set_paper_cash() {
+  local cash="${1:-}"
+  [[ "$cash" =~ ^[0-9]+([.][0-9]+)?$ ]] && awk "BEGIN{exit !($cash >= 1)}" \
+    || die "Give the pretend starting cash in dollars, e.g. --paper-cash 500"
+  [ -x "$PY" ] || die "Run the installer first."
+  mkdir -p "$STATE_DIR"
+  echo "$cash" > "$PAPER_CASH_FILE"
+  # The paper account keeps its balance between restarts, so start a fresh one (the old one is kept as a backup).
+  if [ -f "$STATE_DIR/paper.json" ]; then
+    mv "$STATE_DIR/paper.json" "$STATE_DIR/paper.json.$(date +%Y%m%d-%H%M%S).bak"
+  fi
+  if is_live; then
+    say "Saved: paper trading will start with \$$cash next time you switch to it (--paper). The bot is still LIVE."
+  else
+    write_unit paper
+    sudo systemctl restart tradingbot
+    say "Paper trading restarted with \$$cash of pretend cash."
+  fi
 }
 
 set_api_key() {
@@ -153,7 +180,15 @@ go_live() {
 
 status() {
   systemctl is-active --quiet tradingbot && echo "tradingbot: RUNNING" || echo "tradingbot: STOPPED"
-  grep -q ' live --broker robinhood' "$UNIT" 2>/dev/null && echo "mode: LIVE (real money)" || echo "mode: paper"
+  if is_live; then echo "mode: LIVE (real money)"; else echo "mode: paper"; fi
+  if [ -f "$STATE_DIR/paper.json" ]; then
+    "$PY" - "$STATE_DIR/paper.json" "$(cat "$PAPER_CASH_FILE" 2>/dev/null || echo 10000)" <<'PYEOF'
+import json, sys
+b = json.load(open(sys.argv[1])).get("broker") or {}
+print("paper account: started with $%s, now cash $%s and %.8f BTC (equity is in the log lines)"
+      % (format(float(sys.argv[2]), ",.2f"), format(float(b.get("cash", 0)), ",.2f"), float(b.get("position", 0))))
+PYEOF
+  fi
   echo; journalctl -u tradingbot -n 20 --no-pager
 }
 
@@ -162,8 +197,9 @@ case "${1:-install}" in
   --api-key)    set_api_key "${2:?usage: --api-key rh-api-XXXX}" ;;
   --public-key) show_public_key ;;
   --live)       go_live "${2:-}" ;;
+  --paper-cash) set_paper_cash "${2:-}" ;;
   --paper)      write_unit paper; sudo systemctl restart tradingbot; say "Back to PAPER mode." ;;
   --status)     status ;;
   --update)     install_all ;;
-  *)            sed -n '3,16p' "$0"; exit 1 ;;
+  *)            sed -n '3,17p' "$0"; exit 1 ;;
 esac

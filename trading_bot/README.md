@@ -109,7 +109,7 @@ Paste this one line into the server's terminal:
 curl -fsSL https://raw.githubusercontent.com/sandeep1304250/skills-introduction-to-github/main/trading_bot/deploy/install.sh | bash
 ```
 
-It installs everything, creates your Robinhood key pair on the server (the private key never leaves it), and starts the bot in **paper** mode. Then:
+It installs everything, creates your Robinhood key pair on the server (the private key never leaves it), and starts the bot in **paper** mode with $10,000 of pretend cash. To paper-trade with the amount you actually plan to invest, run `bash ~/bot/trading_bot/deploy/install.sh --paper-cash 500`. This starts a fresh paper account with $500 and keeps the old one as a backup. Then:
 
 1. Copy the **public key** it prints. On robinhood.com, create a crypto API credential with it, allowing trading only and never transfers. In a phone browser, turn on "Request desktop site".
 2. Save the API key Robinhood gives you. This also checks it, read-only:
@@ -118,7 +118,7 @@ It installs everything, creates your Robinhood key pair on the server (the priva
 4. After a few weeks of paper trading, go live with a cap per buy (it asks you to type `yes`):
    `bash ~/bot/trading_bot/deploy/install.sh --live 100`
 
-Other options: `--paper` (back to simulated trading), `--update` (pull the latest code and restart; a live bot stays live), `--public-key` (show the key again). The kill switch is `sudo systemctl stop tradingbot`.
+Other options: `--paper` (back to simulated trading), `--paper-cash AMOUNT` (restart paper trading with that much pretend cash; if you are live, it is saved for the next `--paper`), `--update` (pull the latest code and restart; a live bot stays live), `--public-key` (show the key again). The kill switch is `sudo systemctl stop tradingbot`.
 
 ### Manual install
 
