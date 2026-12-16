@@ -96,10 +96,11 @@ def test_paper_broker_buys_whole_units_for_stocks():
     assert PaperBroker(100, unit_size=1).buy(1, 286.4) is None  # can't afford one unit
 
 
-def test_angelone_is_paper_only():
+def test_there_is_no_live_trading_command():
     from tradingbot.cli import main
-    with pytest.raises(SystemExit, match="paper trading only"):
+    with pytest.raises(SystemExit) as e:
         main(["live", "--source", "angelone", "--symbol", "NIFTYBEES"])
+    assert e.value.code == 2  # argparse: unknown command
 
 
 def test_paper_loop_on_angelone_data_waits_between_polls(monkeypatch, tmp_path, capsys):
@@ -111,9 +112,9 @@ def test_paper_loop_on_angelone_data_waits_between_polls(monkeypatch, tmp_path, 
     monkeypatch.setattr(ao.AngelOneClient, "from_env", classmethod(lambda cls: client(fake)))
     sleeps = []
     monkeypatch.setattr(botmod._time, "sleep", sleeps.append)
-    main(["paper", "--source", "angelone", "--symbol", "NIFTYBEES", "--timeframe", "1d", "--cash", "5000",
+    main(["paper", "--source", "angelone", "--cash", "5000",
           "--steps", "2", "--interval", "3600", "--state-file", str(tmp_path / "s.json")])
     out = capsys.readouterr().out
-    assert "paper trading NIFTYBEES-EQ" in out and "Cash=5000.00" in out
+    assert "paper trading NIFTYBEES-EQ" in out and "Cash=Rs 5,000.00" in out
     assert sleeps == [3600, 3600]
     assert sum(r.endswith("getCandleData") for r, _, _ in fake.calls) == 2

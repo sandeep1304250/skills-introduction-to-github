@@ -1,4 +1,4 @@
-"""Brokers execute orders. PaperBroker simulates fills; CCXTBroker sends real orders."""
+"""Brokers execute orders. PaperBroker simulates fills: this bot never sends a real order."""
 from __future__ import annotations
 
 import logging
@@ -43,14 +43,14 @@ class Broker(ABC):
 class PaperBroker(Broker):
     """Simulated broker with proportional fees and slippage. Long-only, no leverage.
 
-    unit_size: trade only whole multiples of this (1 for stocks and ETFs, which can't be bought
-    in fractions). None allows fractional quantities, as on crypto exchanges."""
+    unit_size: trade only whole multiples of this. NSE shares and ETFs trade in whole units, so
+    the default is 1; None allows fractional quantities (handy for synthetic-data experiments)."""
 
     starting_cash: float = 10_000.0
     fee_rate: float = 0.001
     slippage: float = 0.0005
     fills: list[Fill] = field(default_factory=list)
-    unit_size: float | None = None
+    unit_size: float | None = 1
 
     def __post_init__(self):
         self._cash = float(self.starting_cash)
@@ -97,51 +97,3 @@ class PaperBroker(Broker):
         fill = Fill(time, "sell", qty, px, fee, reason)
         self.fills.append(fill)
         return fill
-
-
-class CCXTBroker(Broker):
-    """Places real market orders on a crypto exchange through ccxt.
-
-    REAL MONEY. Only constructed when the CLI is run with --live and API keys are set.
-    Use `sandbox=True` (the default from the CLI unless --no-sandbox) to hit the exchange testnet.
-    """
-
-    def __init__(self, exchange_id: str, symbol: str, api_key: str, secret: str, sandbox: bool = True, exchange=None):
-        if exchange is None:
-            import ccxt  # optional dependency
-            exchange = getattr(ccxt, exchange_id)({"apiKey": api_key, "secret": secret, "enableRateLimit": True})
-            if sandbox:
-                exchange.set_sandbox_mode(True)
-        self.exchange = exchange
-        self.symbol = symbol
-        self.base, self.quote = symbol.split("/")
-        self.fills: list[Fill] = []
-
-    def _balance(self, asset: str) -> float:
-        return float(self.exchange.fetch_balance().get(asset, {}).get("free") or 0.0)
-
-    @property
-    def cash(self) -> float:
-        return self._balance(self.quote)
-
-    @property
-    def position(self) -> float:
-        return self._balance(self.base)
-
-    def _order(self, side, qty, time, reason):
-        qty = float(self.exchange.amount_to_precision(self.symbol, qty))
-        if qty <= 0:
-            return None
-        log.warning("LIVE %s %s %s (%s)", side.upper(), qty, self.symbol, reason)
-        order = self.exchange.create_order(self.symbol, "market", side, qty)
-        price = float(order.get("average") or order.get("price") or 0.0)
-        fee = float((order.get("fee") or {}).get("cost") or 0.0)
-        fill = Fill(time, side, float(order.get("filled") or qty), price, fee, reason)
-        self.fills.append(fill)
-        return fill
-
-    def buy(self, qty, price, time=None, reason=""):
-        return self._order("buy", qty, time, reason)
-
-    def sell(self, qty, price, time=None, reason=""):
-        return self._order("sell", min(qty, self.position), time, reason)

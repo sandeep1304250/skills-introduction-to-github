@@ -5,7 +5,7 @@ import pytest
 from tradingbot.backtest import compute_metrics, periods_per_year, run_backtest
 from tradingbot.bot import TradingBot
 from tradingbot.broker import PaperBroker
-from tradingbot.data import synthetic
+from tradingbot.data import repair_scale_glitches, synthetic
 from tradingbot.risk import RiskManager
 from tradingbot.strategies import Breakout, RSIMeanReversion, Signal, SMACrossover, get_strategy
 from tradingbot.strategies.rsi import rsi
@@ -38,7 +38,7 @@ def test_rsi_bounds():
 
 
 def test_paper_broker_accounting():
-    b = PaperBroker(1000, fee_rate=0.01, slippage=0.0)
+    b = PaperBroker(1000, fee_rate=0.01, slippage=0.0, unit_size=None)  # fractional, to check the arithmetic
     fill = b.buy(100, 10)  # can't afford 100 units; should cap at cash
     assert b.cash >= -1e-9 and fill.qty < 100
     b.sell(b.position, 10)
@@ -158,13 +158,31 @@ def test_periods_per_year_for_round_the_clock_markets():
     assert periods_per_year(pd.date_range("2024-01-01", periods=1000, freq="h")) == pytest.approx(8766, abs=10)
 
 
-def test_compare_script_repairs_short_scale_glitches_but_not_real_moves():
-    import importlib.util, pathlib
-    path = pathlib.Path(__file__).resolve().parent.parent / "scripts" / "compare_strategies.py"
-    spec = importlib.util.spec_from_file_location("compare_strategies", path)
-    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+def test_repairs_short_scale_glitches_but_not_real_moves():
     closes = [100.0, 101, 10.1, 10.2, 103, 104]          # two bars quoted 10x too small, then back
-    fixed = mod.repair_scale_glitches(frame(closes), "X")
+    fixed = repair_scale_glitches(frame(closes), "X")
     assert fixed["close"].tolist() == pytest.approx([100, 101, 101, 102, 103, 104])
     crash = [100.0, 100, 15, 14, 13, 12]                # a real collapse that doesn't revert stays
-    assert mod.repair_scale_glitches(frame(crash), "X")["close"].tolist() == crash
+    assert repair_scale_glitches(frame(crash), "X")["close"].tolist() == crash
+
+
+def test_fetch_yahoo_adds_nse_suffix_adjusts_and_repairs():
+    import io, json
+    from tradingbot.data import fetch_yahoo, yahoo_symbol
+
+    assert yahoo_symbol("niftybees") == "NIFTYBEES.NS" and yahoo_symbol("^NSEI") == "^NSEI"
+    days = pd.date_range("2019-12-17", periods=5, freq="B")
+    closes = [130.0, 129.25, 13.02, 13.03, 129.93]           # Yahoo's real Dec 2019 NIFTYBEES glitch
+    payload = {"chart": {"result": [{
+        "timestamp": [int(d.timestamp()) + 4 * 3600 for d in days],
+        "indicators": {"quote": [{"open": closes, "high": closes, "low": closes, "close": closes,
+                                  "volume": [1] * 5}],
+                       "adjclose": [{"adjclose": [c * 0.9 for c in closes]}]}}]}}
+    seen = []
+
+    def opener(req, timeout):
+        seen.append(req.full_url)
+        return io.BytesIO(json.dumps(payload).encode())
+    df = fetch_yahoo("NIFTYBEES", "2019-12-01", opener=opener)
+    assert "/chart/NIFTYBEES.NS?" in seen[0]
+    assert df["close"].tolist() == pytest.approx([117.0, 116.325, 117.18, 117.27, 116.937])

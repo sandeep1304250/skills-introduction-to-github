@@ -1,22 +1,20 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC1090  # the key file path is only known at runtime
-# One-step setup for running the trading bot on an Ubuntu server, made to be easy from a phone.
+# shellcheck disable=SC1090  # the details file path is only known at runtime
+# One-step setup of the NSE paper-trading bot on an Ubuntu server, made to be easy from a phone.
+# It paper-trades on live Angel One data and never places real orders.
 #
-# Install (paper trading, no real orders):
+# Install (asks for your Angel One SmartAPI details, then starts paper trading NIFTYBEES):
 #   curl -fsSL https://raw.githubusercontent.com/sandeep1304250/skills-introduction-to-github/main/trading_bot/deploy/install.sh | bash
 #
 # Then, from the same server:
-#   bash ~/bot/trading_bot/deploy/install.sh --api-key rh-api-XXXX   # save the key Robinhood gives you
-#   bash ~/bot/trading_bot/deploy/install.sh --live 100              # REAL trading, max $100 per buy
-#   bash ~/bot/trading_bot/deploy/install.sh --paper                 # back to paper trading
-#   bash ~/bot/trading_bot/deploy/install.sh --paper-cash 500        # restart paper trading with $500 pretend cash
-#   bash ~/bot/trading_bot/deploy/install.sh --status                # is it running, what did it do
-#   bash ~/bot/trading_bot/deploy/install.sh --angelone NIFTYBEES    # India: paper-trade an NSE symbol on Angel One data
-#   bash ~/bot/trading_bot/deploy/install.sh --angelone off          # back to BTC (Coinbase data, Robinhood for live)
-#   bash ~/bot/trading_bot/deploy/install.sh --update                # pull the latest code and restart
-#   sudo systemctl stop tradingbot                                   # kill switch
+#   bash ~/bot/trading_bot/deploy/install.sh --status             # is it running, what has it done
+#   bash ~/bot/trading_bot/deploy/install.sh --paper-cash 10000   # restart paper trading with Rs 10,000
+#   bash ~/bot/trading_bot/deploy/install.sh --symbol JUNIORBEES  # paper-trade another NSE symbol
+#   bash ~/bot/trading_bot/deploy/install.sh --credentials        # re-enter your Angel One details
+#   bash ~/bot/trading_bot/deploy/install.sh --update             # pull the latest code and restart
+#   sudo systemctl stop tradingbot                                # stop the bot
 #
-# Safe to run again: it updates what is there and never overwrites your keys.
+# Safe to run again: it updates what is there and keeps your details and paper account.
 set -euo pipefail
 
 REPO_URL="${TRADINGBOT_REPO:-https://github.com/sandeep1304250/skills-introduction-to-github.git}"
@@ -24,19 +22,16 @@ BRANCH="${TRADINGBOT_BRANCH:-main}"
 BOT_DIR="$HOME/bot"
 APP_DIR="$BOT_DIR/trading_bot"
 STATE_DIR="$HOME/bot-state"
-ENV_FILE="$HOME/.robinhood.env"
+ENV_FILE="$HOME/.angelone.env"
 UNIT=/etc/systemd/system/tradingbot.service
 PY="$APP_DIR/.venv/bin/python"
-PAPER_CASH_FILE="$STATE_DIR/paper-cash"   # starting cash for paper mode; default 10000
-MARKET_FILE="$STATE_DIR/angelone-symbol"  # present = paper-trade this NSE symbol on Angel One data
-ANGEL_ENV="$HOME/.angelone.env"
-
-angel_symbol() { cat "$MARKET_FILE" 2>/dev/null || true; }
-paper_state() { if [ -n "$(angel_symbol)" ]; then echo "$STATE_DIR/paper-angelone.json"; else echo "$STATE_DIR/paper.json"; fi; }
-currency() { if [ -n "$(angel_symbol)" ]; then echo "Rs "; else echo '$'; fi; }
+SYMBOL_FILE="$STATE_DIR/symbol"           # NSE symbol to paper-trade; default NIFTYBEES
+PAPER_CASH_FILE="$STATE_DIR/paper-cash"   # starting cash in rupees; default 10000
+PAPER_STATE="$STATE_DIR/paper.json"
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
+symbol() { cat "$SYMBOL_FILE" 2>/dev/null || echo NIFTYBEES; }
 
 [ "$(id -u)" -ne 0 ] || die "Run this as your normal user (e.g. ubuntu), not root. It uses sudo where needed."
 
@@ -44,7 +39,8 @@ install_all() {
   say "Installing system packages"
   sudo apt-get update -qq
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv git >/dev/null
-  sudo timedatectl set-ntp true || true   # signed Robinhood requests expire after ~30 s
+  sudo timedatectl set-ntp true || true                # Angel One login codes are time-based
+  sudo timedatectl set-timezone Asia/Kolkata || true   # log times in IST
 
   say "Getting the bot code ($BRANCH)"
   if [ -d "$BOT_DIR/.git" ]; then
@@ -58,174 +54,53 @@ install_all() {
   say "Setting up Python"
   [ -x "$PY" ] || python3 -m venv "$APP_DIR/.venv"
   "$PY" -m pip install -q --upgrade pip
-  "$PY" -m pip install -q -r "$APP_DIR/requirements.txt" pynacl
+  "$PY" -m pip install -q -r "$APP_DIR/requirements.txt"
   mkdir -p "$STATE_DIR"
 
-  if [ ! -f "$ENV_FILE" ]; then
-    say "Creating your Robinhood key pair"
-    ( umask 077; "$PY" - "$ENV_FILE" <<'PYEOF'
-import base64, sys
-from nacl.signing import SigningKey
-key = SigningKey.generate()
-with open(sys.argv[1], "w") as f:
-    f.write("ROBINHOOD_API_KEY=\n")
-    f.write(f"ROBINHOOD_PRIVATE_KEY={base64.b64encode(bytes(key)).decode()}\n")
-PYEOF
-    )
-  fi
-  chmod 600 "$ENV_FILE"
-
-  local live_max
-  live_max=$(sed -n 's#.* live --broker robinhood --max-order-usd \([0-9.]*\) .*#\1#p' "$UNIT" 2>/dev/null || true)
-  if [ -n "$live_max" ]; then
-    write_unit live "$live_max"   # an update keeps a live bot live
-    sudo systemctl restart tradingbot
-    say "Updated. Still LIVE, max \$$live_max per buy."
-    return
-  fi
-  write_unit paper
+  [ -s "$ENV_FILE" ] || ask_credentials
+  check_angelone "$(symbol)"
+  write_unit
   sudo systemctl enable -q tradingbot
   sudo systemctl restart tradingbot
 
-  say "Done. The bot is running in PAPER mode (no real orders)."
-  show_public_key
+  say "Done. Paper trading $(symbol) on Angel One data. No real orders are ever placed."
   cat <<EOF
 
-In India? Robinhood is for US residents only. Paper-trade NSE ETFs and stocks on
-Angel One data instead:  bash $APP_DIR/deploy/install.sh --angelone NIFTYBEES
-
-US, with Robinhood - next steps:
-  1. On robinhood.com (phone browser: turn on "Request desktop site"), create a crypto
-     API credential. Paste in the public key above. Allow trading only, never transfers.
-  2. Save the API key Robinhood shows you:
-       bash $APP_DIR/deploy/install.sh --api-key rh-api-XXXX
-  3. Let it paper-trade for a few weeks, checking with:
-       bash $APP_DIR/deploy/install.sh --status
-  4. When you are ready for real money:
-       bash $APP_DIR/deploy/install.sh --live 100
+Next:
+  Set the pretend starting cash:  bash $APP_DIR/deploy/install.sh --paper-cash 10000
+  Check on it any time:           bash $APP_DIR/deploy/install.sh --status
+It acts once per daily candle, after NSE closes at 3:30 pm IST, so expect few trades.
 EOF
 }
 
-show_public_key() {
-  [ -f "$ENV_FILE" ] || die "No key file yet. Run the installer first."
-  local pub
-  pub=$(set -a; . "$ENV_FILE"; "$PY" -c '
-import base64, os
-from nacl.signing import SigningKey
-k = SigningKey(base64.b64decode(os.environ["ROBINHOOD_PRIVATE_KEY"]))
-print(base64.b64encode(bytes(k.verify_key)).decode())')
-  printf '\nYour PUBLIC key (safe to share with Robinhood):\n\n    %s\n' "$pub"
+ask_credentials() {
+  cat <<'EOF'
+
+Angel One SmartAPI details, from smartapi.angelbroking.com:
+  - API key: create an app there
+  - Client ID and PIN (MPIN): what you log in to Angel One with
+  - TOTP secret: enable TOTP there and copy the text key next to the QR code
+They are stored only on this server, in a file only you can read.
+Hidden values show nothing while you type; that is normal.
+
+EOF
+  local key client pin secret
+  read -r -p "  SmartAPI API key: " key </dev/tty
+  read -r -p "  Angel One client ID: " client </dev/tty
+  read -r -s -p "  Login PIN (MPIN, hidden): " pin </dev/tty; echo
+  read -r -s -p "  TOTP secret key (hidden): " secret </dev/tty; echo
+  secret="${secret// /}"
+  for v in "$key" "$client" "$pin" "$secret"; do
+    [[ "$v" =~ ^[A-Za-z0-9=_-]+$ ]] || die "A value was empty or had unexpected characters. Nothing saved."
+  done
+  ( umask 077; printf 'ANGEL_API_KEY=%s\nANGEL_CLIENT_CODE=%s\nANGEL_PIN=%s\nANGEL_TOTP_SECRET=%s\n' \
+      "$key" "$client" "$pin" "$secret" > "$ENV_FILE" )
+  chmod 600 "$ENV_FILE"
 }
 
-write_unit() {  # write_unit paper | write_unit live MAX_USD
-  local mode="$1" sed_args=(-e "s#/home/ubuntu#$HOME#g" -e "s#^User=ubuntu\$#User=$(id -un)#")
-  if [ "$mode" = paper ] && [ -s "$PAPER_CASH_FILE" ]; then
-    sed_args+=(-e "s#-m tradingbot paper \\\\#-m tradingbot paper --cash $(cat "$PAPER_CASH_FILE") \\\\#")
-  fi
-  local sym; sym=$(angel_symbol)
-  if [ "$mode" = paper ] && [ -n "$sym" ]; then
-    sed_args+=(-e "s#^EnvironmentFile=.*#EnvironmentFile=$ANGEL_ENV#"
-               -e "s#--source coinbase --symbol BTC-USD#--source angelone --symbol $sym --fee 0.0015#"
-               -e "s#bot-state/paper.json#bot-state/paper-angelone.json#")
-  fi
-  if [ "$mode" = live ]; then
-    sed_args+=(-e "s#-m tradingbot paper \\\\#-m tradingbot live --broker robinhood --max-order-usd $2 --yes-i-understand \\\\#"
-               -e "s#bot-state/paper.json#bot-state/live.json#")
-  fi
-  sed "${sed_args[@]}" "$APP_DIR/deploy/tradingbot.service" | sudo tee "$UNIT" >/dev/null
-  sudo systemctl daemon-reload
-}
-
-is_live() { grep -q ' live --broker robinhood' "$UNIT" 2>/dev/null; }
-
-set_paper_cash() {
-  local cash="${1:-}"
-  [[ "$cash" =~ ^[0-9]+([.][0-9]+)?$ ]] && awk "BEGIN{exit !($cash >= 1)}" \
-    || die "Give the pretend starting cash, e.g. --paper-cash 500"
-  [ -x "$PY" ] || die "Run the installer first."
-  mkdir -p "$STATE_DIR"
-  echo "$cash" > "$PAPER_CASH_FILE"
-  # The paper account keeps its balance between restarts, so start a fresh one (the old one is kept as a backup).
-  local state; state=$(paper_state)
-  if [ -f "$state" ]; then
-    mv "$state" "$state.$(date +%Y%m%d-%H%M%S).bak"
-  fi
-  if is_live; then
-    say "Saved: paper trading will start with $(currency)$cash next time you switch to it (--paper). The bot is still LIVE."
-  else
-    write_unit paper
-    sudo systemctl restart tradingbot
-    say "Paper trading restarted with $(currency)$cash of pretend cash."
-  fi
-}
-
-set_api_key() {
-  [[ "$1" =~ ^[A-Za-z0-9_-]+$ ]] || die "That doesn't look like a Robinhood API key (expected something like rh-api-...)."
-  [ -f "$ENV_FILE" ] || die "Run the installer first."
-  sed -i "s#^ROBINHOOD_API_KEY=.*#ROBINHOOD_API_KEY=$1#" "$ENV_FILE"
-  say "API key saved. Checking it with Robinhood (read-only, no orders)..."
-  check_keys
-}
-
-check_keys() {
-  (set -a; . "$ENV_FILE"; cd "$APP_DIR"; "$PY" - <<'PYEOF'
-import os
-from tradingbot.robinhood import RobinhoodCryptoClient
-try:
-    acct = RobinhoodCryptoClient(os.environ["ROBINHOOD_API_KEY"], os.environ["ROBINHOOD_PRIVATE_KEY"]).account()
-except Exception as e:  # show why: wrong key (HTTP 401/403) or no connection
-    raise SystemExit(f"Robinhood check failed: {e}")
-print("OK: Robinhood account %s, status %s, buying power $%s"
-      % (acct.get("account_number"), acct.get("status"), format(float(acct["buying_power"]), ",.2f")))
-PYEOF
-  ) \
-    || die "Keys not working. HTTP 401/403 means check the API key and that the public key you pasted matches (--public-key shows it)."
-}
-
-go_live() {
-  local max="${1:-}"
-  [ -z "$(angel_symbol)" ] || die "Angel One is set up for paper trading only. Use --angelone off to go back to BTC/Robinhood."
-  [[ "$max" =~ ^[0-9]+([.][0-9]+)?$ ]] || die "Give a maximum dollar amount per buy, e.g. --live 100"
-  grep -q '^ROBINHOOD_API_KEY=.\+' "$ENV_FILE" || die "Save your API key first: --api-key rh-api-XXXX"
-  check_keys
-  printf '\nThis switches the bot to REAL trading on Robinhood, up to $%s per buy.\n' "$max"
-  printf 'Type yes to continue: '
-  local answer; read -r answer </dev/tty
-  [ "$answer" = yes ] || die "Cancelled. Still paper trading."
-  write_unit live "$max"
-  sudo systemctl restart tradingbot
-  say "LIVE. Stop it any time with: sudo systemctl stop tradingbot"
-}
-
-set_angelone() {
-  local sym="${1:-}"
-  [ -x "$PY" ] || die "Run the installer first."
-  if [ "$sym" = off ]; then
-    rm -f "$MARKET_FILE"
-    write_unit paper; sudo systemctl restart tradingbot
-    say "Back to BTC paper trading (Coinbase data). Your Angel One paper account is kept."
-    return
-  fi
-  [[ "$sym" =~ ^[A-Za-z0-9\&-]+$ ]] || die "Give an NSE symbol, e.g. --angelone NIFTYBEES (or --angelone off)"
-  sym=$(printf '%s' "$sym" | tr '[:lower:]' '[:upper:]')
-  if [ ! -s "$ANGEL_ENV" ]; then
-    printf '\nAngel One SmartAPI details (from smartapi.angelbroking.com). They are stored only on\n'
-    printf 'this server, in a file only you can read. Hidden values show nothing as you type.\n\n'
-    local key client pin secret
-    read -r -p "  SmartAPI API key: " key </dev/tty
-    read -r -p "  Angel One client ID: " client </dev/tty
-    read -r -s -p "  Login PIN (MPIN, hidden): " pin </dev/tty; echo
-    read -r -s -p "  TOTP secret key (hidden): " secret </dev/tty; echo
-    secret="${secret// /}"
-    for v in "$key" "$client" "$pin" "$secret"; do
-      [[ "$v" =~ ^[A-Za-z0-9=_-]+$ ]] || die "A value was empty or had unexpected characters. Nothing saved."
-    done
-    ( umask 077; printf 'ANGEL_API_KEY=%s\nANGEL_CLIENT_CODE=%s\nANGEL_PIN=%s\nANGEL_TOTP_SECRET=%s\n' \
-        "$key" "$client" "$pin" "$secret" > "$ANGEL_ENV" )
-  fi
-  chmod 600 "$ANGEL_ENV"
-  say "Checking Angel One login and $sym prices (read-only)..."
-  (set -a; . "$ANGEL_ENV"; cd "$APP_DIR"; "$PY" - "$sym" <<'PYEOF'
+check_angelone() {  # check_angelone SYMBOL: log in and read prices, read-only
+  say "Checking Angel One login and $1 prices (read-only)..."
+  (set -a; . "$ENV_FILE"; cd "$APP_DIR"; "$PY" - "$1" <<'PYEOF'
 import sys
 from tradingbot.angelone import AngelOneClient
 try:
@@ -238,42 +113,79 @@ except SystemExit:
 except Exception as e:
     raise SystemExit(f"Angel One check failed: {e}")
 PYEOF
-  ) || die "Fix the problem above, then run --angelone $sym again. To re-enter your details: rm $ANGEL_ENV"
-  mkdir -p "$STATE_DIR"; echo "$sym" > "$MARKET_FILE"
-  write_unit paper
+  ) || die "Fix the problem above and run the same command again. To re-enter your details: --credentials"
+}
+
+write_unit() {
+  local sed_args=(-e "s#/home/ubuntu#$HOME#g" -e "s#^User=ubuntu\$#User=$(id -un)#"
+                  -e "s#--symbol NIFTYBEES#--symbol $(symbol)#")
+  if [ -s "$PAPER_CASH_FILE" ]; then
+    sed_args+=(-e "s#-m tradingbot paper \\\\#-m tradingbot paper --cash $(cat "$PAPER_CASH_FILE") \\\\#")
+  fi
+  sed "${sed_args[@]}" "$APP_DIR/deploy/tradingbot.service" | sudo tee "$UNIT" >/dev/null
+  sudo systemctl daemon-reload
+}
+
+reset_paper_account() {  # the paper account keeps its balance across restarts; start fresh, keep a backup
+  if [ -f "$PAPER_STATE" ]; then
+    mv "$PAPER_STATE" "$PAPER_STATE.$(date +%Y%m%d-%H%M%S).bak"
+  fi
+}
+
+set_paper_cash() {
+  local cash="${1:-}"
+  if ! [[ "$cash" =~ ^[0-9]+([.][0-9]+)?$ ]] || ! awk "BEGIN{exit !($cash >= 1)}"; then
+    die "Give the pretend starting cash in rupees, e.g. --paper-cash 10000"
+  fi
+  [ -x "$PY" ] || die "Run the installer first."
+  echo "$cash" > "$PAPER_CASH_FILE"
+  reset_paper_account
+  write_unit
   sudo systemctl restart tradingbot
-  say "Paper trading $sym on Angel One data. No real orders are ever placed in this mode."
-  echo "Set the pretend starting cash in rupees with: bash $APP_DIR/deploy/install.sh --paper-cash 10000"
+  say "Paper trading restarted with Rs $cash of pretend cash."
+}
+
+set_symbol() {
+  local sym="${1:-}"
+  [[ "$sym" =~ ^[A-Za-z0-9\&-]+$ ]] || die "Give an NSE symbol, e.g. --symbol JUNIORBEES"
+  [ -x "$PY" ] || die "Run the installer first."
+  sym=$(printf '%s' "$sym" | tr '[:lower:]' '[:upper:]')
+  check_angelone "$sym"
+  echo "$sym" > "$SYMBOL_FILE"
+  reset_paper_account   # holdings of the old symbol mean nothing at the new symbol's price
+  write_unit
+  sudo systemctl restart tradingbot
+  say "Now paper trading $sym, with a fresh paper account."
+}
+
+set_credentials() {
+  [ -x "$PY" ] || die "Run the installer first."
+  ask_credentials
+  check_angelone "$(symbol)"
+  sudo systemctl restart tradingbot
+  say "Details saved and checked. The bot restarted with them."
 }
 
 status() {
-  systemctl is-active --quiet tradingbot && echo "tradingbot: RUNNING" || echo "tradingbot: STOPPED"
-  local sym; sym=$(angel_symbol)
-  if is_live; then echo "mode: LIVE (real money)"
-  elif [ -n "$sym" ]; then echo "mode: paper, $sym on Angel One (NSE) data"
-  else echo "mode: paper, BTC-USD"; fi
-  if [ -f "$(paper_state)" ]; then
-    "$PY" - "$(paper_state)" "$(cat "$PAPER_CASH_FILE" 2>/dev/null || echo 10000)" "$(currency)" "${sym:-BTC}" <<'PYEOF'
+  if systemctl is-active --quiet tradingbot; then echo "tradingbot: RUNNING"; else echo "tradingbot: STOPPED"; fi
+  echo "paper trading: $(symbol) on Angel One (NSE) data"
+  if [ -f "$PAPER_STATE" ]; then
+    "$PY" - "$PAPER_STATE" "$(cat "$PAPER_CASH_FILE" 2>/dev/null || echo 10000)" "$(symbol)" <<'PYEOF'
 import json, sys
 b = json.load(open(sys.argv[1])).get("broker") or {}
-cur, asset = sys.argv[3], sys.argv[4]
-print("paper account: started with %s%s, now cash %s%s and %g %s (equity is in the log lines)"
-      % (cur, format(float(sys.argv[2]), ",.2f"), cur, format(float(b.get("cash", 0)), ",.2f"),
-         float(b.get("position", 0)), asset))
+print("paper account: started with Rs %s, now cash Rs %s and %g %s"
+      % (format(float(sys.argv[2]), ",.2f"), format(float(b.get("cash", 0)), ",.2f"),
+         float(b.get("position", 0)), sys.argv[3]))
 PYEOF
   fi
   echo; journalctl -u tradingbot -n 20 --no-pager
 }
 
 case "${1:-install}" in
-  install)      install_all ;;
-  --api-key)    set_api_key "${2:?usage: --api-key rh-api-XXXX}" ;;
-  --public-key) show_public_key ;;
-  --live)       go_live "${2:-}" ;;
-  --paper-cash) set_paper_cash "${2:-}" ;;
-  --angelone)   set_angelone "${2:-}" ;;
-  --paper)      write_unit paper; sudo systemctl restart tradingbot; say "Back to PAPER mode." ;;
-  --status)     status ;;
-  --update)     install_all ;;
-  *)            sed -n '3,19p' "$0"; exit 1 ;;
+  install|--update) install_all ;;
+  --status)         status ;;
+  --paper-cash)     set_paper_cash "${2:-}" ;;
+  --symbol)         set_symbol "${2:-}" ;;
+  --credentials)    set_credentials ;;
+  *)                sed -n '3,17p' "$0"; exit 1 ;;
 esac
