@@ -47,3 +47,28 @@ def fetch_ccxt(exchange_id: str, symbol: str, timeframe: str = "1h", limit: int 
     df = pd.DataFrame(raw, columns=["timestamp", *COLUMNS])
     df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms")
     return df.set_index("timestamp").astype(float)
+
+
+COINBASE_GRANULARITY = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "6h": 21600, "1d": 86400}
+
+
+def fetch_coinbase(symbol: str, timeframe: str = "1d", limit: int = 300, opener=None) -> pd.DataFrame:
+    """Fetch recent candles from Coinbase's free public market data (no account or key needed).
+
+    Robinhood's crypto API has no price history, so the Robinhood broker pairs with this feed.
+    symbol: e.g. BTC-USD. timeframe: one of COINBASE_GRANULARITY. At most 300 candles per call."""
+    import json
+    import urllib.request
+
+    if timeframe not in COINBASE_GRANULARITY:
+        raise ValueError(f"Coinbase timeframe must be one of {sorted(COINBASE_GRANULARITY)}")
+    product = symbol.upper().replace("/", "-")
+    url = f"https://api.exchange.coinbase.com/products/{product}/candles?granularity={COINBASE_GRANULARITY[timeframe]}"
+    req = urllib.request.Request(url, headers={"User-Agent": "tradingbot"})
+    with (opener or urllib.request.urlopen)(req, timeout=20) as resp:
+        raw = json.load(resp)
+    # Rows are [time, low, high, open, close, volume], newest first.
+    df = pd.DataFrame(raw, columns=["timestamp", "low", "high", "open", "close", "volume"])
+    df["timestamp"] = pd.to_datetime(df["timestamp"], unit="s")
+    df = df.set_index("timestamp").sort_index()[COLUMNS].astype(float)
+    return df.iloc[-limit:]

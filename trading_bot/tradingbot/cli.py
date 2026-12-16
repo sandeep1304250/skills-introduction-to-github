@@ -42,7 +42,8 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("-v", "--verbose", action="store_true")
 
     source = argparse.ArgumentParser(add_help=False)
-    source.add_argument("--source", choices=["synthetic", "csv", "ccxt"], default="synthetic")
+    source.add_argument("--source", choices=["synthetic", "csv", "ccxt", "coinbase"], default="synthetic",
+                        help="coinbase = free public candles, symbol like BTC-USD")
     source.add_argument("--csv", help="path to OHLCV CSV (with --source csv)")
     source.add_argument("--exchange", default="binance", help="ccxt exchange id")
     source.add_argument("--symbol", default="BTC/USDT")
@@ -63,6 +64,10 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "live":
             p.add_argument("--no-sandbox", action="store_true", help="trade on the real exchange, not its testnet")
             p.add_argument("--yes-i-understand", action="store_true", help="confirm you accept the risk of real losses")
+            p.add_argument("--broker", choices=["ccxt", "robinhood"], default="ccxt",
+                           help="robinhood = Robinhood Crypto API (real money, no testnet)")
+            p.add_argument("--max-order-usd", type=float,
+                           help="hard cap on the dollar value of any single buy (Robinhood)")
     return ap
 
 
@@ -77,6 +82,8 @@ def load_history(a):
         return datasrc.load_csv(a.csv)
     if a.source == "ccxt":
         return datasrc.fetch_ccxt(a.exchange, a.symbol, a.timeframe, a.bars)
+    if a.source == "coinbase":
+        return datasrc.fetch_coinbase(a.symbol, a.timeframe, min(a.bars, 300))
     return datasrc.synthetic(a.bars, seed=a.seed)
 
 
@@ -105,9 +112,21 @@ def cmd_backtest(a) -> int:
     return 0
 
 
-def make_feed(a, strategy):
-    """Returns a callable producing (closed_bars, last_price)."""
+def make_feed(a, strategy, price_fn=None):
+    """Returns a callable producing (closed_bars, last_price).
+
+    price_fn, if given, supplies the latest price (e.g. the broker's own quote)."""
     lookback = max(strategy.warmup * 3, 200)
+    if a.source == "coinbase":
+        if strategy.warmup + 2 > 300:
+            raise SystemExit("Coinbase returns at most 300 candles; use a strategy with a shorter warm-up.")
+
+        def feed():
+            df = datasrc.fetch_coinbase(a.symbol, a.timeframe, 300)
+            closed = df.iloc[:-1]  # drop the still-forming candle
+            price = price_fn() if price_fn else float(df["close"].iloc[-1])
+            return closed, price
+        return feed
     if a.source == "ccxt":
         import ccxt
         ex = getattr(ccxt, a.exchange)({"enableRateLimit": True})
@@ -132,9 +151,31 @@ def make_feed(a, strategy):
     return feed
 
 
+def make_robinhood_broker(a):
+    from .robinhood import RobinhoodCryptoBroker, RobinhoodCryptoClient
+
+    if a.source != "coinbase":
+        raise SystemExit("Robinhood has no price history: use --source coinbase for candles.")
+    key, private = os.environ.get("ROBINHOOD_API_KEY"), os.environ.get("ROBINHOOD_PRIVATE_KEY")
+    if not key or not private:
+        raise SystemExit("Set ROBINHOOD_API_KEY and ROBINHOOD_PRIVATE_KEY (see tradingbot/robinhood.py).")
+    if not a.yes_i_understand:
+        raise SystemExit("Robinhood has no testnet: every order is real. Re-run with --yes-i-understand "
+                         "after testing the same command with `paper`.")
+    client = RobinhoodCryptoClient(key, private)
+    broker = RobinhoodCryptoBroker(client, a.symbol, max_order_usd=a.max_order_usd)
+    print(f"Robinhood {broker.symbol}: buying power ${broker.cash:,.2f}, holding {broker.position} {broker.asset}"
+          + (f", max ${a.max_order_usd:,.0f} per buy" if a.max_order_usd else ""))
+    return broker
+
+
 def cmd_trade(a, live: bool) -> int:
     strategy = get_strategy(a.strategy, **parse_params(a.param))
-    if live:
+    price_fn = None
+    if live and a.broker == "robinhood":
+        broker = make_robinhood_broker(a)
+        price_fn = broker.last_price
+    elif live:
         if a.source != "ccxt":
             raise SystemExit("live trading requires --source ccxt")
         key, secret = os.environ.get("EXCHANGE_API_KEY"), os.environ.get("EXCHANGE_API_SECRET")
@@ -146,8 +187,8 @@ def cmd_trade(a, live: bool) -> int:
     else:
         broker = PaperBroker(a.cash, a.fee, a.slippage)
     bot = TradingBot(strategy, broker, make_risk(a), a.state_file)
-    feed = make_feed(a, strategy)
-    interval = a.interval if a.source == "ccxt" else 0.0
+    feed = make_feed(a, strategy, price_fn)
+    interval = a.interval if a.source in ("ccxt", "coinbase") else 0.0
     bot.run(feed, interval=interval, max_steps=a.steps)
     fills = broker.fills
     print(f"\nDone. {len(fills)} fills. Cash={broker.cash:.2f} position={broker.position:.6f}")
