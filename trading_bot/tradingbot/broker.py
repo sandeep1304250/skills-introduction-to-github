@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -40,12 +41,16 @@ class Broker(ABC):
 
 @dataclass
 class PaperBroker(Broker):
-    """Simulated broker with proportional fees and slippage. Long-only, no leverage."""
+    """Simulated broker with proportional fees and slippage. Long-only, no leverage.
+
+    unit_size: trade only whole multiples of this (1 for stocks and ETFs, which can't be bought
+    in fractions). None allows fractional quantities, as on crypto exchanges."""
 
     starting_cash: float = 10_000.0
     fee_rate: float = 0.001
     slippage: float = 0.0005
     fills: list[Fill] = field(default_factory=list)
+    unit_size: float | None = None
 
     def __post_init__(self):
         self._cash = float(self.starting_cash)
@@ -70,6 +75,8 @@ class PaperBroker(Broker):
         px = price * (1 + self.slippage)
         # Never spend more than available cash, including the fee.
         qty = min(qty, self._cash / (px * (1 + self.fee_rate)))
+        if self.unit_size:
+            qty = math.floor(qty / self.unit_size + 1e-9) * self.unit_size
         if qty <= 1e-12:
             return None
         fee = qty * px * self.fee_rate

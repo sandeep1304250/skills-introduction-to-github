@@ -42,8 +42,9 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("-v", "--verbose", action="store_true")
 
     source = argparse.ArgumentParser(add_help=False)
-    source.add_argument("--source", choices=["synthetic", "csv", "ccxt", "coinbase"], default="synthetic",
-                        help="coinbase = free public candles, symbol like BTC-USD")
+    source.add_argument("--source", choices=["synthetic", "csv", "ccxt", "coinbase", "angelone"], default="synthetic",
+                        help="coinbase = free public candles, symbol like BTC-USD; "
+                             "angelone = Angel One NSE data, symbol like NIFTYBEES (paper trading only)")
     source.add_argument("--csv", help="path to OHLCV CSV (with --source csv)")
     source.add_argument("--exchange", default="binance", help="ccxt exchange id")
     source.add_argument("--symbol", default="BTC/USDT")
@@ -84,6 +85,11 @@ def load_history(a):
         return datasrc.fetch_ccxt(a.exchange, a.symbol, a.timeframe, a.bars)
     if a.source == "coinbase":
         return datasrc.fetch_coinbase(a.symbol, a.timeframe, min(a.bars, 300))
+    if a.source == "angelone":
+        from .angelone import AngelOneClient
+        client = AngelOneClient.from_env()
+        _, token = client.find_symbol(a.symbol)
+        return client.candles(token, a.timeframe).iloc[-a.bars:]
     return datasrc.synthetic(a.bars, seed=a.seed)
 
 
@@ -117,6 +123,19 @@ def make_feed(a, strategy, price_fn=None):
 
     price_fn, if given, supplies the latest price (e.g. the broker's own quote)."""
     lookback = max(strategy.warmup * 3, 200)
+    if a.source == "angelone":
+        import pandas as pd
+
+        from .angelone import IST, AngelOneClient, closed_bars
+        client = AngelOneClient.from_env()
+        tradingsymbol, token = client.find_symbol(a.symbol)
+        print(f"Angel One: paper trading {tradingsymbol} (NSE token {token}) on {a.timeframe} candles")
+
+        def feed():
+            now = pd.Timestamp.now(tz=IST)
+            bars = closed_bars(client.candles(token, a.timeframe), a.timeframe, now)
+            return bars.iloc[-lookback:], client.ltp(tradingsymbol, token)
+        return feed
     if a.source == "coinbase":
         if strategy.warmup + 2 > 300:
             raise SystemExit("Coinbase returns at most 300 candles; use a strategy with a shorter warm-up.")
@@ -175,6 +194,8 @@ def cmd_trade(a, live: bool) -> int:
     if live and a.broker == "robinhood":
         broker = make_robinhood_broker(a)
         price_fn = broker.last_price
+    elif live and a.source == "angelone":
+        raise SystemExit("Angel One is connected for paper trading only: use `paper --source angelone`.")
     elif live:
         if a.source != "ccxt":
             raise SystemExit("live trading requires --source ccxt")
@@ -185,10 +206,12 @@ def cmd_trade(a, live: bool) -> int:
             raise SystemExit("Refusing to trade real funds without --yes-i-understand.")
         broker = CCXTBroker(a.exchange, a.symbol, key, secret, sandbox=not a.no_sandbox)
     else:
-        broker = PaperBroker(a.cash, a.fee, a.slippage)
+        # NSE shares and ETFs trade in whole units only.
+        broker = PaperBroker(a.cash, a.fee, a.slippage, unit_size=1 if a.source == "angelone" else None)
     bot = TradingBot(strategy, broker, make_risk(a), a.state_file)
     feed = make_feed(a, strategy, price_fn)
-    interval = a.interval if a.source in ("ccxt", "coinbase") else 0.0
+    # Live feeds poll on an interval; replayed history runs as fast as possible.
+    interval = a.interval if a.source in ("ccxt", "coinbase", "angelone") else 0.0
     bot.run(feed, interval=interval, max_steps=a.steps)
     fills = broker.fills
     print(f"\nDone. {len(fills)} fills. Cash={broker.cash:.2f} position={broker.position:.6f}")

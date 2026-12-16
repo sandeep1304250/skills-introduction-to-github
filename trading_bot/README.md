@@ -95,6 +95,34 @@ Robinhood's official [Crypto Trading API](https://robinhood.com/us/en/support/ar
 
 The settings in steps 4 and 5 are the "signals only" trend-following setup that held up best on BTC and ETH in `scripts/compare_strategies.py` (`--strategy breakout` is the other one). The bot checks every hour and acts once per closed daily candle, so it trades rarely. It buys only on a fresh crossover or breakout, so it may wait days or weeks before its first trade. `--max-order-usd` caps each buy whatever the position sizing says. Keep it running (e.g. under `tmux`, `systemd` or a small cloud VM); restarting is safe because state is saved to `--state-file`.
 
+### Paper trading in India on Angel One data
+
+Robinhood serves US residents only. In India, the bot can paper-trade NSE ETFs and stocks on real prices from **Angel One's SmartAPI**: daily candles and the last traded price. **Only paper trading is supported**: this mode never places an order. Simulated fills use whole units (NSE has no fractional shares) and about 0.15% cost per trade.
+
+You need four things, all from [smartapi.angelbroking.com](https://smartapi.angelbroking.com):
+
+1. **API key:** sign in with your Angel One client ID and create an app.
+2. **Client ID** and **PIN (MPIN):** the ones you log in to Angel One with.
+3. **TOTP secret:** enable TOTP for SmartAPI. Copy the text key shown next to the QR code (not the 6-digit code); the bot uses it to make the login code itself.
+
+On the server (choose the **Mumbai** region for Indian markets), after the quick install:
+
+```bash
+bash ~/bot/trading_bot/deploy/install.sh --angelone NIFTYBEES     # asks for the four values, checks them read-only
+bash ~/bot/trading_bot/deploy/install.sh --paper-cash 10000       # pretend starting cash, in rupees
+bash ~/bot/trading_bot/deploy/install.sh --status
+```
+
+The details are saved to `~/.angelone.env` (readable only by you). To switch back to BTC, run `--angelone off`. Or run it directly:
+
+```bash
+export ANGEL_API_KEY=... ANGEL_CLIENT_CODE=... ANGEL_PIN=... ANGEL_TOTP_SECRET=...
+python -m tradingbot paper --source angelone --symbol NIFTYBEES --timeframe 1d --cash 10000 --fee 0.0015 \
+    --strategy sma_cross --risk-per-trade 1 --stop-loss 0 --take-profit 0 --max-drawdown 0 --interval 3600 -v
+```
+
+`scripts/compare_strategies.py --symbols NIFTYBEES.NS JUNIORBEES.NS GOLDBEES.NS --fee 0.0015` backtests the same assets. From 2015 to 2026, buy & hold beat every strategy on every Indian asset tested over the full period, before tax. A monthly SIP in a Nifty 50 index fund or ETF is the simpler choice; treat this mode as a way to learn.
+
 ## Deploy to a server
 
 The bot checks prices once an hour, so it needs a machine that stays on, not a powerful one. The smallest Ubuntu 24.04 plan from any cloud provider is enough. Pick a **US region** (Robinhood's crypto API is for US customers), log in with an SSH key, and open no ports except SSH: the bot only makes outgoing connections.
@@ -223,6 +251,7 @@ tradingbot/
   bot.py         polling trading loop
   cli.py         command-line interface
   robinhood.py   Robinhood Crypto API client and broker
+  angelone.py    Angel One SmartAPI market data (India, paper trading)
 deploy/          install.sh (one-line server setup) + systemd service
 scripts/         compare_strategies.py
 tests/           pytest suite (`python -m pytest tests`)
