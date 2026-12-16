@@ -1,22 +1,22 @@
-"""Compare every bundled strategy against buy & hold on real daily prices.
+"""Compare every bundled strategy against buy & hold on real NSE daily prices.
 
 Downloads daily history from Yahoo Finance (cached as CSV), then backtests each strategy under
 two risk settings, over the full period and each half separately, and prints how often a strategy
-beat buy & hold.
+beat buy & hold. Costs default to about 0.15% per trade, typical for NSE delivery trades.
 
     python scripts/compare_strategies.py
-    python scripts/compare_strategies.py --symbols SPY BTC-USD SOL-USD --start 2018-01-01
+    python scripts/compare_strategies.py --symbols NIFTYBEES RELIANCE HDFCBANK --start 2018-01-01
     python scripts/compare_strategies.py --csv-dir my_data   # use your own CSVs named <SYMBOL>.csv
+
+Symbols are NSE symbols (".NS" is added) or Yahoo tickers such as ^NSEI for the Nifty 50 index.
 
 Prices are adjusted for splits and dividends, so buy & hold includes reinvested dividends.
 """
 from __future__ import annotations
 
 import argparse
-import json
+import logging
 import sys
-import time
-import urllib.request
 from pathlib import Path
 
 import pandas as pd
@@ -24,7 +24,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tradingbot.backtest import compute_metrics, run_backtest  # noqa: E402
-from tradingbot.data import load_csv  # noqa: E402
+from tradingbot.data import fetch_yahoo, load_csv  # noqa: E402
 from tradingbot.risk import RiskManager  # noqa: E402
 from tradingbot.strategies import STRATEGIES, get_strategy  # noqa: E402
 
@@ -36,28 +36,6 @@ CONFIGS = {
 }
 
 
-def fetch_yahoo(symbol: str, start: str, path: Path) -> None:
-    p1 = int(pd.Timestamp(start).timestamp())
-    p2 = int(time.time())
-    url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
-           f"?period1={p1}&period2={p2}&interval=1d&events=div,split")
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        result = json.load(resp)["chart"]["result"][0]
-    quote = result["indicators"]["quote"][0]
-    df = pd.DataFrame({
-        "date": pd.to_datetime(result["timestamp"], unit="s").normalize(),
-        "open": quote["open"], "high": quote["high"], "low": quote["low"],
-        "close": quote["close"], "volume": quote["volume"],
-    })
-    adj = result["indicators"].get("adjclose", [{}])[0].get("adjclose")
-    if adj:
-        factor = pd.Series(adj, dtype=float) / pd.Series(quote["close"], dtype=float)
-        for col in ("open", "high", "low", "close"):
-            df[col] = df[col] * factor
-    df.dropna().drop_duplicates("date", keep="last").to_csv(path, index=False)
-
-
 def buy_and_hold(df: pd.DataFrame, cash: float, fee: float, slippage: float) -> dict:
     price = df["open"].iloc[0] * (1 + slippage)
     qty = cash / (price * (1 + fee))
@@ -66,16 +44,18 @@ def buy_and_hold(df: pd.DataFrame, cash: float, fee: float, slippage: float) -> 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--symbols", nargs="+", default=["SPY", "QQQ", "AAPL", "BTC-USD", "ETH-USD"],
-                    help="Yahoo Finance tickers (crypto as BTC-USD)")
+    ap.add_argument("--symbols", nargs="+",
+                    default=["^NSEI", "NIFTYBEES", "JUNIORBEES", "BANKBEES", "GOLDBEES"],
+                    help="NSE symbols (NIFTYBEES) or Yahoo tickers (^NSEI)")
     ap.add_argument("--start", default="2015-01-01")
     ap.add_argument("--csv-dir", default="price_data", help="where CSVs are cached or read from")
     ap.add_argument("--refresh", action="store_true", help="download again even if a CSV exists")
-    ap.add_argument("--cash", type=float, default=10_000.0)
-    ap.add_argument("--fee", type=float, default=0.001)
+    ap.add_argument("--cash", type=float, default=10_000.0, help="starting cash in rupees")
+    ap.add_argument("--fee", type=float, default=0.0015)
     ap.add_argument("--slippage", type=float, default=0.0005)
     ap.add_argument("--out", help="also save every result row to this CSV")
     a = ap.parse_args(argv)
+    logging.basicConfig(level=logging.WARNING, format="note: %(message)s")
 
     data_dir = Path(a.csv_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -84,7 +64,7 @@ def main(argv=None) -> int:
         path = data_dir / f"{sym}.csv"
         if a.refresh or not path.exists():
             print(f"Downloading {sym} ...", file=sys.stderr)
-            fetch_yahoo(sym, a.start, path)
+            fetch_yahoo(sym, a.start).to_csv(path, index_label="date")
         full = load_csv(str(path)).loc[a.start:]
         mid = full.index[0] + (full.index[-1] - full.index[0]) / 2
         periods = {
