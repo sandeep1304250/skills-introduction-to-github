@@ -1,0 +1,41 @@
+# systemd service for running the bot on a Linux server. See "Deploy to a server" in README.md.
+#
+#   sudo cp deploy/tradingbot.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now tradingbot
+#   journalctl -u tradingbot -f
+#
+# The paths assume user "ubuntu" with the repository cloned to /home/ubuntu/bot. Change them if not.
+#
+# As shipped this PAPER-trades: it follows real prices but only simulates orders. To trade real
+# money on Robinhood, edit ExecStart:
+#   - replace `paper` with `live --broker robinhood`
+#   - add `--max-order-usd 100 --yes-i-understand`
+#   - use a separate state file, e.g. /home/ubuntu/bot-state/live.json
+# then run: sudo systemctl daemon-reload && sudo systemctl restart tradingbot
+
+[Unit]
+Description=Robinhood crypto trend-following bot
+After=network-online.target time-sync.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/bot/trading_bot
+# ROBINHOOD_API_KEY and ROBINHOOD_PRIVATE_KEY, kept out of the repository (chmod 600).
+EnvironmentFile=/home/ubuntu/.robinhood.env
+ExecStart=/home/ubuntu/bot/trading_bot/.venv/bin/python -m tradingbot paper \
+    --source coinbase --symbol BTC-USD --timeframe 1d --strategy sma_cross \
+    --risk-per-trade 1 --stop-loss 0 --take-profit 0 --max-drawdown 0 \
+    --interval 3600 --state-file /home/ubuntu/bot-state/paper.json -v
+Restart=always
+RestartSec=60
+
+# Hardening: the bot needs only the network and its state folder (mkdir ~/bot-state first).
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/ubuntu/bot-state
+
+[Install]
+WantedBy=multi-user.target
