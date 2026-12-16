@@ -12,7 +12,7 @@ A small, modular trading bot in Python. You can backtest it, paper-trade it, and
 - **Risk management**: sizes each position so that a stop-out loses a fixed share of equity, caps position size, sets stop-loss and take-profit levels, and stops opening new positions after a set drawdown.
 - **Backtester**: signals fire on a bar's close and fill at the next bar's open, so there is no look-ahead. It models fees and slippage, fills at the open when price gaps through a stop, and reports total return, CAGR, Sharpe, max drawdown, win rate and profit factor.
 - **Paper trading**: replays CSV or synthetic data, or reads live exchange prices while simulating the fills.
-- **Live trading** (opt-in): market orders through ccxt. It uses the exchange testnet by default and needs explicit flags before it touches real funds.
+- **Live trading** (opt-in): market orders through ccxt, or on Robinhood Crypto through its official API. ccxt uses the exchange testnet by default; Robinhood has no testnet. Both need explicit flags before they touch real funds.
 - **Restart-safe**: entry price and drawdown peak are saved to a JSON state file.
 
 ## Quick start
@@ -70,6 +70,30 @@ python -m tradingbot live --source ccxt ... --no-sandbox --yes-i-understand     
 ```
 
 The bot is **long-only** and trades one symbol at a time. Use API keys with trading permission only, never withdrawal permission.
+
+### Live crypto trading on Robinhood
+
+Robinhood's official [Crypto Trading API](https://robinhood.com/us/en/support/articles/crypto-api/) places the orders. It has no price history, so candles come from Coinbase's free public feed (`--source coinbase`); prices on the two venues track each other closely, and the bot uses Robinhood's own quote when it sizes orders. **Robinhood has no testnet: every order is real.**
+
+1. `pip install pynacl`, then `python -m tradingbot.robinhood keygen` to make a key pair.
+2. In Robinhood on the web, create a crypto API credential, paste in the **public** key, and allow trading only (no transfers).
+3. Export the API key Robinhood shows you and your **private** key:
+   ```bash
+   export ROBINHOOD_API_KEY=rh-api-...  ROBINHOOD_PRIVATE_KEY=...
+   ```
+4. Paper-trade the exact strategy first, on the same live candles:
+   ```bash
+   python -m tradingbot paper --source coinbase --symbol BTC-USD --timeframe 1d --strategy sma_cross \
+       --risk-per-trade 1 --stop-loss 0 --take-profit 0 --max-drawdown 0 --interval 3600 -v
+   ```
+5. Go live with a hard per-order cap:
+   ```bash
+   python -m tradingbot live --broker robinhood --source coinbase --symbol BTC-USD --timeframe 1d \
+       --strategy sma_cross --risk-per-trade 1 --stop-loss 0 --take-profit 0 --max-drawdown 0 \
+       --max-order-usd 100 --interval 3600 --yes-i-understand -v
+   ```
+
+The settings in steps 4 and 5 are the "signals only" trend-following setup that held up best on BTC and ETH in `scripts/compare_strategies.py` (`--strategy breakout` is the other one). The bot checks every hour and acts once per closed daily candle, so it trades rarely. It buys only on a fresh crossover or breakout, so it may wait days or weeks before its first trade. `--max-order-usd` caps each buy whatever the position sizing says. Keep it running (e.g. under `tmux`, `systemd` or a small cloud VM); restarting is safe because state is saved to `--state-file`.
 
 ## Risk options
 
