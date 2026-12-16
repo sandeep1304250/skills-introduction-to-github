@@ -58,6 +58,33 @@ def fetch_yahoo(symbol: str, start: str, path: Path) -> None:
     df.dropna().drop_duplicates("date", keep="last").to_csv(path, index=False)
 
 
+def repair_scale_glitches(df: pd.DataFrame, symbol: str, max_bars: int = 3) -> pd.DataFrame:
+    """Fix short runs of bars quoted at the wrong scale (e.g. 1/10 or 1/100 of the true price).
+
+    Yahoo sometimes shows a few days at the wrong scale around a split, then snaps back. A run is
+    fixed only if prices jump by at least 5x and return to the original level within max_bars bars,
+    so real crashes and real splits (which don't revert) are left alone."""
+    df = df.copy()
+    close = df["close"].to_numpy()
+    i = 1
+    while i < len(df):
+        jump = close[i] / close[i - 1]
+        if jump > 5 or jump < 0.2:
+            for j in range(i + 1, min(i + 1 + max_bars, len(df))):
+                back = close[j] / close[j - 1]
+                if 0.8 < jump * back < 1.25:  # price returned to the earlier level
+                    factor = round(1 / jump) if jump < 1 else 1 / round(jump)
+                    cols = ["open", "high", "low", "close"]
+                    df.iloc[i:j, [df.columns.get_loc(c) for c in cols]] *= factor
+                    print(f"note: {symbol} {df.index[i]:%Y-%m-%d}..{df.index[j - 1]:%Y-%m-%d} looked "
+                          f"{1 / jump if jump < 1 else jump:.0f}x off and was rescaled (data glitch)", file=sys.stderr)
+                    close = df["close"].to_numpy()
+                    i = j
+                    break
+        i += 1
+    return df
+
+
 def buy_and_hold(df: pd.DataFrame, cash: float, fee: float, slippage: float) -> dict:
     price = df["open"].iloc[0] * (1 + slippage)
     qty = cash / (price * (1 + fee))
@@ -85,7 +112,7 @@ def main(argv=None) -> int:
         if a.refresh or not path.exists():
             print(f"Downloading {sym} ...", file=sys.stderr)
             fetch_yahoo(sym, a.start, path)
-        full = load_csv(str(path)).loc[a.start:]
+        full = repair_scale_glitches(load_csv(str(path)).loc[a.start:], sym)
         mid = full.index[0] + (full.index[-1] - full.index[0]) / 2
         periods = {
             "full": full,

@@ -156,3 +156,15 @@ def test_metrics_annualise_by_calendar_time_not_bar_count():
 def test_periods_per_year_for_round_the_clock_markets():
     assert periods_per_year(pd.date_range("2024-01-01", periods=1000, freq="D")) == pytest.approx(365.25, abs=0.5)
     assert periods_per_year(pd.date_range("2024-01-01", periods=1000, freq="h")) == pytest.approx(8766, abs=10)
+
+
+def test_compare_script_repairs_short_scale_glitches_but_not_real_moves():
+    import importlib.util, pathlib
+    path = pathlib.Path(__file__).resolve().parent.parent / "scripts" / "compare_strategies.py"
+    spec = importlib.util.spec_from_file_location("compare_strategies", path)
+    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+    closes = [100.0, 101, 10.1, 10.2, 103, 104]          # two bars quoted 10x too small, then back
+    fixed = mod.repair_scale_glitches(frame(closes), "X")
+    assert fixed["close"].tolist() == pytest.approx([100, 101, 101, 102, 103, 104])
+    crash = [100.0, 100, 15, 14, 13, 12]                # a real collapse that doesn't revert stays
+    assert mod.repair_scale_glitches(frame(crash), "X")["close"].tolist() == crash
