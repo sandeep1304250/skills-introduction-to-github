@@ -99,6 +99,31 @@ The settings in steps 4 and 5 are the "signals only" trend-following setup that 
 
 The bot checks prices once an hour, so it needs a machine that stays on, not a powerful one. The smallest Ubuntu 24.04 plan from any cloud provider is enough. Pick a **US region** (Robinhood's crypto API is for US customers), log in with an SSH key, and open no ports except SSH: the bot only makes outgoing connections.
 
+### Quick install (works from a phone)
+
+Most providers let you open a terminal on the server in your browser, so you don't need a computer: **AWS Lightsail** ("Connect using SSH"), **DigitalOcean** (Access → Droplet Console) or **Google Cloud** (SSH). On a phone, turn the screen sideways, or use an SSH app such as Termius.
+
+Paste this one line into the server's terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sandeep1304250/skills-introduction-to-github/main/trading_bot/deploy/install.sh | bash
+```
+
+It installs everything, creates your Robinhood key pair on the server (the private key never leaves it), and starts the bot in **paper** mode. Then:
+
+1. Copy the **public key** it prints. On robinhood.com, create a crypto API credential with it, allowing trading only and never transfers. In a phone browser, turn on "Request desktop site".
+2. Save the API key Robinhood gives you. This also checks it, read-only:
+   `bash ~/bot/trading_bot/deploy/install.sh --api-key rh-api-XXXX`
+3. Check on it any time: `bash ~/bot/trading_bot/deploy/install.sh --status`
+4. After a few weeks of paper trading, go live with a cap per buy (it asks you to type `yes`):
+   `bash ~/bot/trading_bot/deploy/install.sh --live 100`
+
+Other options: `--paper` (back to simulated trading), `--update` (pull the latest code and restart; a live bot stays live), `--public-key` (show the key again). The kill switch is `sudo systemctl stop tradingbot`.
+
+### Manual install
+
+These are the same steps the installer runs.
+
 ```bash
 sudo apt update && sudo apt install -y python3-venv git
 sudo timedatectl set-ntp true      # signed Robinhood requests expire after ~30 s, so keep the clock in sync
@@ -198,7 +223,7 @@ tradingbot/
   bot.py         polling trading loop
   cli.py         command-line interface
   robinhood.py   Robinhood Crypto API client and broker
-deploy/          systemd service for running on a server
+deploy/          install.sh (one-line server setup) + systemd service
 scripts/         compare_strategies.py
 tests/           pytest suite (`python -m pytest tests`)
 ```
