@@ -43,17 +43,30 @@ class BacktestResult:
         return "\n".join(lines)
 
 
+YEAR = pd.Timedelta(days=365.25)
+
+
+def years_spanned(index: pd.Index) -> float | None:
+    """Calendar years from the first to the last timestamp, or None without a usable datetime index."""
+    if len(index) < 2 or not isinstance(index, pd.DatetimeIndex):
+        return None
+    span = index[-1] - index[0]
+    return span / YEAR if span > pd.Timedelta(0) else None
+
+
 def periods_per_year(index: pd.Index) -> float:
-    if len(index) < 2:
-        return 252.0
-    step = pd.Series(index).diff().median()
-    return pd.Timedelta(days=365) / step if step and step > pd.Timedelta(0) else 252.0
+    """Bars per calendar year, measured from the data itself.
+
+    Counting bars over the calendar span handles markets that close: daily stock data has
+    about 252 bars a year, not 365, because there are no bars on weekends and holidays."""
+    years = years_spanned(index)
+    return (len(index) - 1) / years if years else 252.0
 
 
 def compute_metrics(equity: pd.Series, trades: list[Trade], starting_cash: float) -> dict:
     returns = equity.pct_change().dropna()
     ppy = periods_per_year(equity.index)
-    years = max(len(equity) / ppy, 1e-9)
+    years = max(years_spanned(equity.index) or len(equity) / ppy, 1e-9)
     final = float(equity.iloc[-1])
     total_return = final / starting_cash - 1
     cagr = (final / starting_cash) ** (1 / years) - 1 if final > 0 else -1.0

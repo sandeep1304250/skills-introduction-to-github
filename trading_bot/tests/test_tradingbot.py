@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tradingbot.backtest import run_backtest
+from tradingbot.backtest import compute_metrics, periods_per_year, run_backtest
 from tradingbot.bot import TradingBot
 from tradingbot.broker import PaperBroker
 from tradingbot.data import synthetic
@@ -142,3 +142,17 @@ def test_breakout_signals():
     assert (sig.iloc[:6] == Signal.HOLD).all()  # no signals during warmup or flat prices
     with pytest.raises(ValueError):
         Breakout(entry=1)
+
+
+def test_metrics_annualise_by_calendar_time_not_bar_count():
+    # Two calendar years of weekday-only bars (like stocks) where equity doubles.
+    idx = pd.bdate_range("2020-01-01", "2022-01-01")
+    equity = pd.Series(np.linspace(10_000, 20_000, len(idx)), index=idx)
+    m = compute_metrics(equity, [], 10_000)
+    assert m["CAGR %"] == pytest.approx(2 ** 0.5 - 1, abs=1e-3)  # ~41.4%, not the ~60% a 365-bar year gives
+    assert periods_per_year(idx) == pytest.approx(261, abs=1)
+
+
+def test_periods_per_year_for_round_the_clock_markets():
+    assert periods_per_year(pd.date_range("2024-01-01", periods=1000, freq="D")) == pytest.approx(365.25, abs=0.5)
+    assert periods_per_year(pd.date_range("2024-01-01", periods=1000, freq="h")) == pytest.approx(8766, abs=10)

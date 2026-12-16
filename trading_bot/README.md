@@ -37,6 +37,17 @@ python -m tradingbot paper -v
 python -m tradingbot paper --source ccxt --symbol ETH/USDT --timeframe 15m --interval 60 -v
 ```
 
+### Comparing every strategy with buy & hold on real prices
+
+```bash
+python scripts/compare_strategies.py                                   # SPY, QQQ, AAPL, BTC-USD, ETH-USD since 2015
+python scripts/compare_strategies.py --symbols VTI SOL-USD --start 2018-01-01 --out results.csv
+```
+
+This downloads daily, dividend-adjusted prices from Yahoo Finance into `price_data/`, backtests each strategy with the default risk settings and with "signals only" (nearly fully invested, no stops), and does so over the full period and each half. It then counts how often each strategy beat buy & hold. Use `--csv-dir` to point it at your own CSVs named `<SYMBOL>.csv`.
+
+In a run from 2015 to late 2026, buy & hold beat every strategy on SPY, QQQ and AAPL in every period. On BTC and ETH, the trend-following strategies (`sma_cross`, `breakout`) with "signals only" roughly matched or beat buy & hold, with much smaller drawdowns. That's a small sample of two coins that survived, so treat it as a lead to investigate, not a proven edge.
+
 ### Practising with paper trading on live prices
 
 Paper mode reads real prices from a public exchange feed but simulates every order, so it needs no account and no API keys.
