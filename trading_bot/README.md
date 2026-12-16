@@ -95,6 +95,57 @@ Robinhood's official [Crypto Trading API](https://robinhood.com/us/en/support/ar
 
 The settings in steps 4 and 5 are the "signals only" trend-following setup that held up best on BTC and ETH in `scripts/compare_strategies.py` (`--strategy breakout` is the other one). The bot checks every hour and acts once per closed daily candle, so it trades rarely. It buys only on a fresh crossover or breakout, so it may wait days or weeks before its first trade. `--max-order-usd` caps each buy whatever the position sizing says. Keep it running (e.g. under `tmux`, `systemd` or a small cloud VM); restarting is safe because state is saved to `--state-file`.
 
+## Deploy to a server
+
+The bot checks prices once an hour, so it needs a machine that stays on, not a powerful one. The smallest Ubuntu 24.04 plan from any cloud provider is enough. Pick a **US region** (Robinhood's crypto API is for US customers), log in with an SSH key, and open no ports except SSH: the bot only makes outgoing connections.
+
+```bash
+sudo apt update && sudo apt install -y python3-venv git
+sudo timedatectl set-ntp true      # signed Robinhood requests expire after ~30 s, so keep the clock in sync
+
+git clone https://github.com/sandeep1304250/skills-introduction-to-github.git ~/bot
+cd ~/bot/trading_bot
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pynacl
+mkdir -p ~/bot-state
+```
+
+Put your keys in a file only you can read. **Never commit them**: this repository is public.
+
+```bash
+cat > ~/.robinhood.env <<'KEYS'
+ROBINHOOD_API_KEY=rh-api-...
+ROBINHOOD_PRIVATE_KEY=...
+KEYS
+chmod 600 ~/.robinhood.env
+```
+
+Install the service, which starts the bot on boot and restarts it if it crashes:
+
+```bash
+sudo cp deploy/tradingbot.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now tradingbot
+journalctl -u tradingbot -f        # follow the log; Ctrl+C stops following, not the bot
+```
+
+[`deploy/tradingbot.service`](deploy/tradingbot.service) assumes user `ubuntu` and the paths above, and it **paper-trades** as shipped. Leave it that way for a few weeks. To check your keys before going live, run the bot once by hand. It connects, prints your buying power and holdings, and then stops (it trades only if a signal happens to fire right then):
+
+```bash
+set -a && . ~/.robinhood.env && set +a
+.venv/bin/python -m tradingbot live --broker robinhood --source coinbase --symbol BTC-USD \
+    --steps 1 --interval 0 --max-order-usd 5 --state-file ~/bot-state/check.json --yes-i-understand -v
+```
+
+To go live, edit `ExecStart` in `/etc/systemd/system/tradingbot.service` as its header comment describes (`live --broker robinhood`, `--max-order-usd`, `--yes-i-understand`, a separate state file), then `sudo systemctl daemon-reload && sudo systemctl restart tradingbot`.
+
+| To | Run |
+|---|---|
+| See recent activity | `journalctl -u tradingbot -n 50` |
+| Stop trading now (kill switch) | `sudo systemctl stop tradingbot` |
+| Check it is running | `systemctl status tradingbot` |
+| Update the code | `cd ~/bot && git pull && sudo systemctl restart tradingbot` |
+
+Turn on order notifications in the Robinhood app so you see every trade the bot makes. Keep the server patched (`sudo apt upgrade`). If you suspect the server is compromised, delete the API credential in Robinhood first.
+
 ## Risk options
 
 | Flag | Default | Meaning |
@@ -139,12 +190,15 @@ Rule: a bar's signal may use only data up to and including that bar. `tests/test
 
 ```
 tradingbot/
-  data.py        CSV / synthetic / ccxt data
+  data.py        CSV / synthetic / ccxt / Coinbase data
   strategies/    Strategy base + SMA crossover, RSI, breakout
   risk.py        position sizing, stops, drawdown halt
   broker.py      PaperBroker (simulated), CCXTBroker (real orders)
   backtest.py    event-driven backtester + metrics
   bot.py         polling trading loop
   cli.py         command-line interface
+  robinhood.py   Robinhood Crypto API client and broker
+deploy/          systemd service for running on a server
+scripts/         compare_strategies.py
 tests/           pytest suite (`python -m pytest tests`)
 ```
